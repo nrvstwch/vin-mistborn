@@ -1,0 +1,950 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vin: Child of the Mists</title>
+<style>
+:root{--ink:#e9e2d4;--dim:#9a9184;--ember:#d9633a;--steel:#8fc2ff;--panel:rgba(14,12,16,.92);--line:#3a3138}
+html,body{margin:0;height:100%;background:#0a090c;overflow:hidden;font-family:Georgia,'Times New Roman',serif;color:var(--ink)}
+canvas{display:block;cursor:none}
+.ov{position:fixed;inset:0;display:none;align-items:center;justify-content:center;flex-direction:column;text-align:center;z-index:5}
+.ov.on{display:flex}
+#title{background:radial-gradient(ellipse at 50% 30%,rgba(120,40,20,.35),transparent 60%),linear-gradient(#120d10,#060508)}
+#title h1{font-size:clamp(34px,7vw,76px);letter-spacing:.08em;margin:0;font-weight:normal;text-shadow:0 0 30px rgba(217,99,58,.4)}
+#title h2{font-weight:normal;font-style:italic;color:var(--dim);margin:.4em 0 1.6em;font-size:clamp(14px,2.2vw,20px)}
+.btn{background:transparent;border:1px solid #6b5a52;color:var(--ink);font:inherit;font-size:18px;padding:.55em 1.6em;margin:.3em;cursor:pointer;letter-spacing:.06em}
+.btn:hover{border-color:var(--ember);color:#fff;background:rgba(217,99,58,.12)}
+.btn:disabled{opacity:.3;cursor:default}
+#chapters{display:flex;flex-wrap:wrap;justify-content:center;max-width:760px;margin-top:.6em}
+#chapters .btn{font-size:14px;padding:.4em 1em}
+.small{color:var(--dim);font-size:13px;max-width:640px;line-height:1.5;margin-top:1.6em;padding:0 16px}
+#card{background:rgba(5,4,7,.96);cursor:pointer}
+#card .num{color:var(--ember);letter-spacing:.4em;font-size:14px}
+#card .t{font-size:clamp(30px,5vw,54px);margin:.25em 0}
+#card .s{font-style:italic;color:var(--dim);max-width:560px;line-height:1.6;padding:0 16px}
+#card .go{margin-top:2.2em;color:var(--dim);font-size:13px;letter-spacing:.2em}
+#dialog{position:fixed;left:50%;bottom:28px;transform:translateX(-50%);width:min(760px,calc(100% - 32px));background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--ember);padding:14px 18px 12px;display:none;z-index:4;box-sizing:border-box;cursor:pointer}
+#dialog.on{display:block}
+#dialog .who{color:var(--ember);font-size:14px;letter-spacing:.12em;text-transform:uppercase;margin-bottom:6px}
+#dialog .who.thought{color:var(--steel)}
+#dialog .txt{font-size:18px;line-height:1.5}
+#dialog .txt.thought{font-style:italic;color:#c9d6e8}
+#dialog .nx{text-align:right;color:var(--dim);font-size:12px;margin-top:6px}
+#pause{background:rgba(5,4,7,.88)}
+#pause table{border-collapse:collapse;margin:1em 0;font-size:15px;text-align:left}
+#pause td{padding:4px 14px;border-bottom:1px solid #241e22}
+#pause td:first-child{color:var(--ember);white-space:nowrap}
+#end{background:linear-gradient(#1a1410,#060508)}
+#end p{max-width:600px;line-height:1.7;color:#cfc6b8;padding:0 16px}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+
+<div id="title" class="ov on">
+  <h1>VIN</h1>
+  <h2>Child of the Mists</h2>
+  <button class="btn" id="newBtn">Begin</button>
+  <div id="chapters"></div>
+  <div class="small">A–D move · W / Space jump · Left mouse <b>Steel Push</b> · Right mouse <b>Iron Pull</b> · Q fling coin · Esc pause &amp; full controls<br><br>
+  An unofficial fan game inspired by Brandon Sanderson's <i>Mistborn: The Final Empire</i>. Best with a keyboard and mouse.</div>
+</div>
+
+<div id="card" class="ov"><div class="num" id="cardNum"></div><div class="t" id="cardT"></div><div class="s" id="cardS"></div><div class="go">CLICK OR PRESS SPACE</div></div>
+
+<div id="dialog"><div class="who" id="dWho"></div><div class="txt" id="dTxt"></div><div class="nx">Space ▸</div></div>
+
+<div id="pause" class="ov">
+  <h2 style="font-weight:normal;letter-spacing:.2em">PAUSED</h2>
+  <table id="ctlTable"></table>
+  <div><button class="btn" id="resumeBtn">Resume</button><button class="btn" id="restartBtn">Restart chapter</button><button class="btn" id="quitBtn">Title</button></div>
+</div>
+
+<div id="end" class="ov">
+  <h1 style="font-weight:normal;letter-spacing:.1em">The Mists Lift</h1>
+  <p id="endTxt"></p>
+  <button class="btn" id="againBtn">Return to title</button>
+</div>
+
+<script>
+'use strict';
+/* ============================================================
+   Setup
+   ============================================================ */
+const cv=document.getElementById('c'),ctx=cv.getContext('2d');
+const dc=document.createElement('canvas'),dctx=dc.getContext('2d');
+let W=0,H=0,DPR=1,ZOOM=1;
+function resize(){DPR=Math.min(2,window.devicePixelRatio||1);W=innerWidth;H=innerHeight;
+  cv.width=dc.width=W*DPR;cv.height=dc.height=H*DPR;cv.style.width=W+'px';cv.style.height=H+'px';
+  ZOOM=Math.max(.62,Math.min(1.35,H/780));}
+addEventListener('resize',resize);resize();
+
+const G=1800, STEP=1/120;
+const clamp=(v,a,b)=>v<a?a:v>b?b:v, rnd=(a,b)=>a+Math.random()*(b-a), sgn=v=>v<0?-1:v>0?1:0;
+const $=id=>document.getElementById(id);
+
+/* ---------- storage (best-effort) ---------- */
+function loadProg(){try{return +localStorage.getItem('vin_mists_prog')||0}catch(e){return 0}}
+function saveProg(i){try{if(i>loadProg())localStorage.setItem('vin_mists_prog',i)}catch(e){}}
+
+/* ---------- audio ---------- */
+let AC=null;
+function audio(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)()}catch(e){}}return AC}
+function tone(f,d,type='sine',v=.08,slide=0){const a=AC;if(!a)return;const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.value=f;
+  if(slide)o.frequency.exponentialRampToValueAtTime(Math.max(30,f*slide),a.currentTime+d);
+  g.gain.value=v;g.gain.exponentialRampToValueAtTime(.0001,a.currentTime+d);o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+d)}
+function noise(d,v=.06,freq=800){const a=AC;if(!a)return;const b=a.createBuffer(1,a.sampleRate*d,a.sampleRate),ch=b.getChannelData(0);
+  for(let i=0;i<ch.length;i++)ch[i]=(Math.random()*2-1)*(1-i/ch.length);const s=a.createBufferSource();s.buffer=b;
+  const f=a.createBiquadFilter();f.type='bandpass';f.frequency.value=freq;const g=a.createGain();g.gain.value=v;s.connect(f);f.connect(g);g.connect(a.destination);s.start()}
+const SFX={coin:()=>tone(1900,.12,'triangle',.05,1.3),ping:()=>tone(2600,.09,'square',.025),
+  hit:()=>{noise(.15,.12,400);tone(140,.15,'sawtooth',.05,.5)},hurt:()=>{tone(220,.25,'sawtooth',.07,.4)},
+  push:()=>noise(.22,.05,1400),soothe:()=>tone(330,.4,'sine',.03,1.2),jump:()=>tone(300,.08,'sine',.03,1.6),
+  wave:()=>{noise(.6,.15,200);tone(70,.6,'sine',.12,.5)},bell:()=>{tone(523,1.2,'sine',.06);tone(784,1.2,'sine',.04)},
+  alarm:()=>{tone(600,.15,'square',.04);setTimeout(()=>tone(450,.2,'square',.04),160)}};
+
+/* ---------- input ---------- */
+const keys={},pressed={};const mouse={x:0,y:0,l:false,r:false,lp:false,rp:false};
+addEventListener('keydown',e=>{const k=e.key.toLowerCase();if(!keys[k])pressed[k]=true;keys[k]=true;audio();
+  if([' ','arrowup','arrowdown','arrowleft','arrowright','tab'].includes(k))e.preventDefault();onKey(k)});
+addEventListener('keyup',e=>{keys[e.key.toLowerCase()]=false});
+cv.addEventListener('mousemove',e=>{mouse.x=e.clientX;mouse.y=e.clientY});
+cv.addEventListener('mousedown',e=>{audio();if(e.button===0){mouse.l=true;mouse.lp=true}if(e.button===2){mouse.r=true;mouse.rp=true}});
+addEventListener('mouseup',e=>{if(e.button===0)mouse.l=false;if(e.button===2)mouse.r=false});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false;mouse.l=mouse.r=false});
+
+/* ============================================================
+   Game state
+   ============================================================ */
+const game={state:'title',li:0,shake:0,t:0};
+let L=null,p=null;
+const cam={x:0,y:0};
+
+const METALS={
+  steel:{name:'Steel',key:'LMB',col:'#8fc2ff',drain:9},
+  iron:{name:'Iron',key:'RMB',col:'#6f8fd8',drain:9},
+  pewter:{name:'Pewter',key:'Shift',col:'#c9c2b0',drain:5},
+  tin:{name:'Tin',key:'E',col:'#e6e1d0',drain:2},
+  copper:{name:'Copper',key:'C',col:'#d08a52',drain:3},
+  brass:{name:'Brass',key:'F',col:'#d8b45a',drain:14}};
+
+function newPlayer(x,y,unl){return{x,y,w:16,h:36,vx:0,vy:0,grounded:false,blockX:0,coyote:0,jumpBuf:0,facing:1,hp:100,inv:0,
+  m:{steel:100,iron:100,pewter:100,tin:100,copper:100,brass:100},on:{pewter:false,tin:false,copper:false},
+  unl:new Set(unl),coins:unl.includes('steel')?30:0,atium:0,atiumT:0,mist:0,mistT:0,eleventh:false,target:null,mode:0,
+  soothing:null,dead:0,anim:0,pushing:false,pulling:false}}
+
+/* ============================================================
+   Level construction helpers
+   ============================================================ */
+function B(){return{
+  plat:(x,y,w,h,o={})=>{const s=Object.assign({x,y,w,h,gone:false},o);L.plats.push(s);return s},
+  anchor:(x,y,o={})=>{const a=Object.assign({kind:'anchor',x,y,fixed:true},o);L.anchors.push(a);return a},
+  coins:(x,y,n=1)=>{for(let i=0;i<n;i++)L.coins.push(mkCoin(x+rnd(-14,14),y-6,0,0,null,0))},
+  vial:(x,y)=>L.pickups.push({kind:'vial',x,y,t:rnd(0,6)}),
+  bag:(x,y)=>L.pickups.push({kind:'bag',x,y,t:rnd(0,6)}),
+  bead:(x,y)=>L.pickups.push({kind:'bead',x,y,t:rnd(0,6)}),
+  enemy:(type,x,y,o={})=>{const e=mkEnemy(type,x,y,o);L.enemies.push(e);return e},
+  npc:(name,x,y,o={})=>{const n=Object.assign({name,x,y,w:18,h:o.h||40,col:'#888'},o);L.npcs.push(n);return n},
+  trig:(x,y,w,h,fn,once=true)=>{L.triggers.push({x,y,w,h,fn,once,done:false})},
+  cp:(x,y,w,h)=>{L.triggers.push({x,y,w,h,once:true,done:false,fn:()=>{L.cp={x:x+w/2-8,y:y+h-40};toast('Checkpoint')}})},
+  sign:(x,y,text)=>L.signs.push({x,y,text}),
+  zone:(x,y,w,h,text)=>L.zones.push({x,y,w,h,text,prog:0,done:false}),
+  goal:(x,y,w,h,req,reqText,fn)=>{L.goal={x,y,w,h,req,reqText,fn}},
+  deco:(type,x,y,o={})=>L.deco.push(Object.assign({type,x,y},o)),
+  light:(x,y,r)=>L.lights.push({x,y,r})}}
+
+function mkCoin(x,y,vx,vy,owner,pickT){return{kind:'coin',x,y,w:6,h:6,vx,vy,owner,pickT,grounded:false,blockX:0,life:0}}
+
+const ETYPES={
+  thug:{w:20,h:38,hp:40,speed:150,dmg:12,metal:false,mass:2,soothable:true,col:'#5a4636'},
+  soldier:{w:22,h:40,hp:60,speed:130,dmg:15,metal:true,mass:2.5,soothable:true,col:'#55595f'},
+  camon:{w:28,h:40,hp:999,speed:0,dmg:6,metal:false,mass:3,soothable:true,col:'#6d4a3a',blocking:true},
+  seeker:{w:20,h:38,hp:40,speed:0,dmg:0,metal:false,mass:2,soothable:false,col:'#4b3f5c'},
+  shooter:{w:20,h:38,hp:50,speed:60,dmg:10,metal:true,mass:2,soothable:true,col:'#3e4a5e'},
+  shan:{w:18,h:36,hp:140,speed:0,dmg:14,metal:true,mass:1.2,soothable:false,col:'#7b2f45',flying:true},
+  inquisitor:{w:26,h:52,hp:380,speed:300,dmg:22,metal:true,mass:4,soothable:false,col:'#2b2d33'},
+  chaser:{w:26,h:52,hp:9999,speed:228,dmg:40,metal:false,mass:4,soothable:false,col:'#2b2d33'},
+  target:{w:16,h:44,hp:18,speed:0,dmg:0,metal:false,mass:9,soothable:false,col:'#6b5136'},
+  lordruler:{w:34,h:66,hp:9999,speed:85,dmg:30,metal:false,mass:50,soothable:false,col:'#d9d2bf'}};
+function mkEnemy(type,x,y,o){const T=ETYPES[type];const e=Object.assign({kind:'enemy',type,x,y:y-T.h,w:T.w,h:T.h,vx:0,vy:0,hp:T.hp,max:T.hp,
+  speed:T.speed,dmg:T.dmg,metal:T.metal,mass:T.mass,soothable:T.soothable,col:T.col,flying:!!T.flying,blocking:!!T.blocking,
+  agit:100,calm:false,dead:false,facing:-1,cd:0,timer:rnd(0,1.5),x0:x,range:120,grounded:false,blockX:0,stagger:0,hostile:true,alerted:false,anim:rnd(0,9)},o);
+  if(o.agitMax)e.agit=o.agitMax;return e}
+
+/* ============================================================
+   LEVELS
+   ============================================================ */
+const LEVELS=[
+/* ---------------- I ---------------- */
+{num:'I',title:'Ash and Luck',sub:'Luthadel, the skaa slums. Ash falls from a red sky, and a half-starved thief named Vin has learned to trust no one.',
+ night:false,dark:false,unl:['brass'],start:[80,960],bounds:[0,3820,250,1200],sky:['#5a1f14','#a2482a','#3a2a26'],
+ objective:'Get past Camon',
+ build(b){
+  b.plat(-50,0,50,1300);b.plat(3820,0,50,1300);b.plat(-50,1000,3920,300,{ground:true});
+  b.enemy('camon',430,1000,{name:'Camon',hostile:false,agitMax:100});
+  b.trig(220,800,60,200,()=>say([['Vin','Ash again. It drifts down without a care in the world. I wonder what that would feel like.','t'],
+    ['Vin',"Reen's rule: everyone betrays you sooner or later. He proved it himself when he left.",'t'],
+    ['Camon',"There you are, girl. The obligator's coming and I want your luck working, not hiding in some hole. Over here. Now."],
+    ['Vin','He wants someone to hit. If I nudge his temper down a little, the way I always do...','t']],
+    ()=>{hint('Stand near Camon and hold F to use your Luck (Brass): it quietly Soothes a person\'s anger.');L.objective='Soothe Camon (hold F near him)'}));
+  b.trig(520,800,60,200,()=>say([['Camon',"...Hmph. Fine. Stay out of my sight and don't wreck this."],
+    ['Vin','The meeting with the obligator goes wrong almost at once. He watches me, not Camon. And then the crew scatters, blaming me.','t'],
+    ['Vin','Over the rooftops. If any of Camon\'s men get in my way, I soothe them or I go around.','t']],
+    ()=>{L.objective='Escape through the slums';hint('Thugs are angry. Hold F near one to calm him, or slip past.')}));
+  // crates + rooftop A
+  b.plat(760,950,50,50);b.plat(810,900,90,100);b.plat(900,820,360,180);
+  b.enemy('thug',1320,1000,{range:50});
+  b.plat(1380,940,50,60);b.plat(1430,860,50,140);b.plat(1480,780,420,220);
+  b.enemy('thug',1700,780,{range:140});
+  b.cp(1940,800,40,200);
+  b.enemy('thug',2120,1000,{range:90});b.enemy('thug',2280,1000,{range:70});
+  b.plat(2420,920,40,80);
+  b.trig(2560,700,40,300,()=>{const c=b.enemy('chaser',2180,1000,{name:'Steel Inquisitor'});L.chaser=c;L.cp={x:2500,y:960};
+    say([['Vin','Something tall steps out of the ash behind me. Gray robes. Steel spikes where its eyes should be.','t'],
+      ['Vin','An Inquisitor. Run. RUN.','t']],()=>{L.objective='RUN';hint('Keep moving right. Do not let it catch you.')})});
+  b.plat(2800,940,60,60);b.plat(3060,920,40,80);b.plat(3240,930,60,70);b.plat(3300,860,200,140);b.plat(3560,940,40,60);
+  for(let i=0;i<10;i++)b.deco('ashpile',300+i*340,1000);
+  b.goal(3700,800,120,200,()=>true,'',()=>{});
+ },
+ outro:[['Kelsier',"Easy, kid. Breathe. That thing wasn't chasing you for what you stole. It was chasing you for what you are."],
+  ['Vin','Who are you?'],
+  ['Kelsier',"Kelsier. And that 'Luck' you've been using all your life? It has a proper name. Allomancy."],
+  ['Kelsier',"Come with me and I'll teach you the rest of it. All of it."],
+  ['Vin',"Everyone betrays you. ...But he's grinning like he actually means it.",'t']]},
+
+/* ---------------- II ---------------- */
+{num:'II',title:'A Sky of Mist',sub:'Night. The skaa bar their doors against the mists. Kelsier leads Vin straight into them, toward the great wall of Luthadel.',
+ night:true,dark:true,unl:['brass','steel','iron','pewter','tin'],start:[90,960],bounds:[0,3460,-100,1500],sky:['#0c0f16','#1d2430','#10131a'],
+ objective:'Follow Kelsier to the city wall',
+ build(b){
+  b.plat(-50,-200,50,1800);b.plat(3420,-200,50,1800);
+  b.plat(0,1000,700,500,{ground:true});
+  b.npc('Kelsier',250,1000,{col:'#4d5a6e',h:42});
+  b.trig(150,800,60,200,()=>say([['Kelsier',"Most skaa hide from the mists. We're going to go play in them."],
+    ['Kelsier',"Drink this. A vial of eight metals, and you can burn every one. That's what makes you Mistborn."],
+    ['Vin','It tastes like I licked a rusty knife.'],
+    ['Kelsier',"You get used to it. Now look around. See those faint blue lines? Each one points at a bit of metal."],
+    ['Kelsier',"Steel Pushes metal away from you. Iron Pulls it closer. If the metal can't move, YOU do."]],
+    ()=>{L.objective='Cross the gap: Steel Push off the anchor';hint('Aim at the metal anchor behind and below you, and hold LEFT MOUSE to Steel Push.')}));
+  b.anchor(600,996);
+  b.sign(470,930,'Jump, then aim at the anchor and Push ▸');
+  b.plat(700,1400,450,100);b.anchor(925,1396);b.sign(860,1350,'Aim straight down and Push to fly back up');
+  b.plat(1150,1000,350,500,{ground:true});
+  b.trig(1170,800,40,200,()=>{L.objective='Climb the wall of Luthadel';hint('Stand right over an anchor, aim straight down and Push. Pull (RIGHT MOUSE) on the railing to finish the climb.')});
+  b.anchor(1440,996);b.anchor(1290,996);
+  b.plat(1500,400,220,1100);b.anchor(1515,396);b.anchor(1700,396);b.deco('battlement',1500,400,{w:220});
+  b.npc('Kelsier',1640,400,{col:'#4d5a6e',h:42,id:'k2'});
+  b.trig(1505,250,200,150,()=>{L.cp={x:1560,y:360};say([['Kelsier',"Not bad! Most people scream the first time. Loudly."],
+    ['Vin','I did not scream.'],['Kelsier',"Of course not. Now, the way down. The trick is not to break your legs at the bottom."],
+    ['Kelsier',"Burn pewter. It makes you stronger, faster, tougher. Flare it before you land."]],
+    ()=>{L.objective='Jump down outside the wall';hint('Press SHIFT to burn Pewter (toggle). It also lets you run faster and jump higher.')})});
+  b.plat(1720,1000,700,500,{ground:true});
+  b.trig(1760,800,60,200,()=>{L.objective='Practice: break the posts with coins';hint('Press Q to fling a coin where you aim. You can Pull loose coins back to you. Press E to burn Tin and see farther in the dark.')});
+  b.coins(1850,1000,6);b.coins(2050,1000,4);
+  b.enemy('target',2000,1000);b.enemy('target',2180,1000);b.enemy('target',2330,1000);
+  b.cp(2300,800,40,200);
+  b.plat(2420,1500,480,60);b.anchor(2660,1496);b.sign(2580,1440,'Push down to climb out');
+  b.anchor(2680,800);b.deco('hook',2680,800);
+  b.trig(2340,800,40,200,()=>{L.objective='Cross the chasm';hint('Pull (RIGHT MOUSE) on the hanging hook to swing toward it, then Push off it to carry on.')});
+  b.plat(2900,950,520,550,{ground:true});
+  b.vial(3020,930);
+  b.npc('Kelsier',3280,950,{col:'#4d5a6e',h:42});
+  b.goal(3200,800,140,150,()=>true);
+  b.light(250,980,60);
+ },
+ outro:[['Kelsier',"You're a natural. A little terrifying, but a natural."],
+  ['Kelsier',"Which is good, because tomorrow you start learning to be a noblewoman."],
+  ['Vin',"...Can I jump off the wall again instead?"]]},
+
+/* ---------------- III ---------------- */
+{num:'III',title:'Masks and Silk',sub:'Keep Venture, the night of a grand ball. Vin wears the face of Lady Valette Renoux, a minor noble from the countryside. She is here to listen.',
+ night:true,dark:{fromX:2440},unl:['brass','steel','iron','pewter','tin','copper'],start:[90,960],bounds:[0,4300,120,1200],sky:['#0b0d14','#1a2030','#0e1018'],
+ objective:'Overhear 3 conversations (burn Tin near nobles)',indoor:2400,
+ build(b){
+  b.plat(-40,100,40,1200);b.plat(4300,0,40,1300);
+  b.plat(-40,220,2480,30);
+  b.plat(-40,1000,4380,300,{ground:true});
+  b.plat(0,750,2100,30,{floor:true});b.plat(300,500,2100,30,{floor:true});
+  b.plat(2400,250,40,170);b.plat(2400,420,40,80,{door:true});b.plat(2400,530,40,470);
+  // stairs right (floor1 -> floor2)
+  b.plat(2160,930,80,16,{step:true});b.plat(2290,860,80,16,{step:true});b.plat(2160,790,80,16,{step:true});
+  // stairs left (floor2 -> floor3)
+  b.plat(140,680,80,16,{step:true});b.plat(30,610,80,16,{step:true});b.plat(150,545,80,16,{step:true});
+  for(const x of[400,900,1400,1900])b.anchor(x,786,{chandelier:true});
+  for(const x of[600,1100,1600])b.anchor(x,536,{chandelier:true});
+  for(const x of[500,1200,1900])b.anchor(x,256,{chandelier:true});
+  b.npc('Sazed',150,1000,{col:'#6b6150',h:46});
+  b.trig(60,800,60,200,()=>say([['Sazed',"Remember, Mistress: tonight you are Lady Valette Renoux. Smile. Curtsy. Listen."],
+    ['Sazed',"Master Kelsier would like to know what the great houses are whispering. Burn tin and linger near a gossiping group, and you will hear them clearly."],
+    ['Sazed',"But take care. The Ministry keeps Seekers among the guards. They can feel any metal you burn nearby."],
+    ['Sazed',"Burn copper as well, and your Allomancy will be hidden from them."],
+    ['Vin','Eavesdropping. Finally, something I am actually good at.']],
+    ()=>hint('Seekers (purple robes) sense Allomancy within the pulsing ring. Press C for Copper to hide. Press E for Tin to eavesdrop.')));
+  b.enemy('seeker',1180,1000,{name:'Seeker'});b.enemy('seeker',1520,500,{name:'Seeker'});
+  b.zone(1300,880,160,120,"\"...House Tekiel is in debt up to its eyebrows. The canal contracts are collapsing, and Lord Tekiel smiles like nothing is wrong.\"");
+  b.zone(760,630,160,120,"\"...three great houses have hired Mistborn this season. Everyone is looking at everyone else's balcony doors.\"");
+  b.zone(1660,380,160,120,"\"...Inquisitors in the lower city, searching skaa slums. Someone says they're hunting a survivor of the Pits.\"");
+  b.deco('nobles',1380,1000);b.deco('nobles',840,750);b.deco('nobles',1740,500);
+  b.npc('Elend',1820,750,{col:'#3d4f66',h:42,book:true});
+  b.trig(1760,600,120,150,()=>say([['Elend',"Oh! Sorry. I didn't realize anyone else came back here to hide behind the bookshelves."],
+    ['Vin','I am not hiding, my lord. I am... admiring the shelves.'],
+    ['Elend',"Elend. Just Elend, please. Dancing isn't really my strength, so I read. You must be the Renoux girl everyone keeps whispering about."],
+    ['Vin',"He reads at a ball. It is very odd. ...I don't hate it.",'t']]));
+  b.deco('shelf',1860,750);b.deco('shelf',1910,750);
+  b.vial(2050,1000);b.bag(600,750);
+  // courtyard
+  for(const x of[2700,3100,3500,3900]){b.anchor(x,860);b.deco('lamp',x,1000);b.light(x,860,140)}
+  b.cp(2470,800,60,200);
+  b.trig(2560,500,40,500,()=>{const s=b.enemy('shan',3300,760,{name:'Shan Elariel'});L.boss=s;
+    b.enemy('soldier',3500,1000,{range:80});b.enemy('soldier',3700,1000,{range:80});
+    say([['Shan Elariel',"Little Lady Renoux. Did you really think a provincial nobody could flirt with the Venture heir and go unnoticed?"],
+      ['Vin','So you are Mistborn too.'],['Shan Elariel',"And you are about to be a cautionary tale."]],
+      ()=>{L.objective='Defeat Shan Elariel';hint('Push her own coins back at her! Fling coins with Q, and use Pewter to take hits.')})});
+  b.vial(2900,1000);b.vial(3720,1000);b.bag(3300,1000);
+  b.goal(4150,850,120,150,()=>L.boss&&L.boss.dead,'Shan Elariel still hunts you');
+ },
+ outro:[['Vin','The nobility play their little games with knives. Kelsier was right about that much.','t'],
+  ['Vin','Weeks pass. The plan moves forward. And then, in the Fountain Square, in front of every skaa in the city, Kelsier faces the Lord Ruler.','t'],
+  ['Vin','He lets it happen. He smiles and lets himself die, in front of all of them. Why?','t'],
+  ['Sazed',"Because now they will remember him, Mistress. A dead man can become a symbol in a way a living one never could."],
+  ['Vin',"Then I'll finish what he started. Tonight. At Kredik Shaw."]]},
+
+/* ---------------- IV ---------------- */
+{num:'IV',title:'Kredik Shaw',sub:'The Lord Ruler\'s palace: a forest of black spires, all iron and steel. To most people it is a fortress. To a Mistborn it is a ladder.',
+ night:true,dark:true,unl:['brass','steel','iron','pewter','tin','copper','atium'],start:[120,2960],bounds:[0,1600,-200,3200],sky:['#090b12','#1b1f2c','#0d0f16'],
+ objective:'Climb the spires of Kredik Shaw',atium:3,vertical:true,
+ build(b){
+  b.plat(-40,-300,40,3500);b.plat(1600,-300,40,3500);b.plat(0,3000,1600,200,{ground:true});
+  const ledges=[[100,2720,320],[850,2460,420],[250,2180,350],[950,1900,380],[150,1620,330],[800,1330,450],[250,1050,320],[950,780,320]];
+  for(const[x,y,w]of ledges){b.plat(x,y,w,30,{spire:true});b.anchor(x+12,y-4);b.anchor(x+w-12,y-4)}
+  for(const[x,y]of[[200,2996],[700,2996],[1200,2996],[650,2600],[650,2050],[650,1480],[650,920],[1100,600]])b.anchor(x,y);
+  for(let y=2800;y>500;y-=320){b.anchor(4,y,{wall:true});b.anchor(1596,y-160,{wall:true})}
+  b.plat(0,450,1000,30,{spire:true});b.plat(1200,450,400,30,{spire:true});
+  b.plat(350,260,40,190,{spire:true});b.anchor(370,256);b.plat(1420,260,40,190,{spire:true});b.anchor(1440,256);
+  b.anchor(900,446);b.anchor(1300,446);
+  b.npc('Sazed',260,3000,{col:'#6b6150',h:46});
+  b.trig(160,2800,80,200,()=>say([['Vin',"Kredik Shaw. Kelsier called it a Mistborn's playground. Every spire is studded with metal.",'t'],
+    ['Sazed',"Mistress. Take these: three beads of atium, the last of the crew's reserve."],
+    ['Sazed',"Burn one and you will see a heartbeat into the future. Your enemies will seem to move in slow motion. Use them wisely."],
+    ['Vin','Thank you, Sazed. Stay out of sight.']],()=>{p.atium=Math.max(p.atium,3);hint('Press X to burn an atium bead. Climb by Pushing off the anchors below you.')}));
+  b.enemy('soldier',300,2720,{range:80});b.enemy('soldier',1050,2460,{range:120});b.enemy('soldier',420,2180,{range:90});
+  b.enemy('soldier',1050,1900,{range:80});b.enemy('soldier',1220,1900,{range:60});b.enemy('shooter',300,1620,{range:60,name:'Obligator'});
+  b.enemy('shooter',1000,1330,{range:120,name:'Obligator'});b.enemy('soldier',1150,1330,{range:60});b.enemy('shooter',400,1050,{range:60,name:'Obligator'});
+  b.vial(1200,2460);b.vial(300,1620);b.vial(1200,780);b.bag(500,2180);b.bag(1000,1330);b.bead(1300,1900);
+  b.cp(950,1800,380,100);b.cp(950,680,320,100);
+  b.trig(0,250,1600,200,()=>{if(L.boss)return;const q=b.enemy('inquisitor',300,450,{name:'Steel Inquisitor'});L.boss=q;L.cp={x:1050,y:400};
+    say([['Vin','Another Inquisitor waits at the summit, head tilted as if it can hear my metals burning.','t'],
+      ['Inquisitor',"The Survivor's little thief. How kind of you to deliver yourself."],
+      ['Vin',"Kelsier didn't run from your kind. Neither will I."]],
+      ()=>{L.objective='Defeat the Steel Inquisitor';hint('Coins hurt it. Pushing it hard into a wall or pillar hurts it even more.')})},true);
+  b.goal(1460,380,100,70,()=>L.boss&&L.boss.dead,'The Inquisitor blocks the way');
+ },
+ outro:[['Vin','It falls, and this time it does not get up.','t'],['Vin','The throne room is just above. He will be waiting.','t']]},
+
+/* ---------------- V ---------------- */
+{num:'V',title:'The Eleventh Metal',sub:'The throne room of the Lord Ruler: God Emperor, Sliver of Infinity, a thousand years on his throne. Vin has a pouch with one strange bead of metal, Kelsier\'s last gift.',
+ night:true,dark:false,unl:['brass','steel','iron','pewter','tin','copper','atium'],start:[160,960],bounds:[0,1800,150,1100],sky:['#120d0c','#2b1f1a','#120d0c'],
+ objective:'Face the Lord Ruler',atium:2,throne:true,
+ build(b){
+  b.plat(-40,0,40,1200);b.plat(1800,0,40,1200);b.plat(-40,1000,1880,300,{ground:true});
+  b.plat(0,200,700,40,{ceil:true});b.plat(1100,200,700,40,{ceil:true});
+  b.plat(300,780,160,24,{spire:true});b.plat(1340,780,160,24,{spire:true});b.plat(820,620,160,24,{spire:true});
+  b.anchor(380,776);b.anchor(1420,776);b.anchor(900,616);b.anchor(150,996);b.anchor(1650,996);b.anchor(900,996);
+  b.deco('throne',1600,1000);
+  const lr=b.enemy('lordruler',1300,1000,{name:'The Lord Ruler',bracers:[{prog:0,gone:false,side:-1},{prog:0,gone:false,side:1}],wave:3.5});
+  L.boss=lr;
+  b.trig(200,700,80,300,()=>say([['The Lord Ruler',"You are a long way from your gutter, child."],
+    ['Vin','You killed Kelsier.'],
+    ['The Lord Ruler',"I have killed a great many people. He was neither the first nor the most interesting."],
+    ['Vin','Coins. Steel. Anything I throw at him just glances off.','t']],
+    ()=>{L.objective='Burn the Eleventh Metal (press G)';hint("He cannot be hurt by coins. Kelsier's Eleventh Metal is in your pouch: press G to burn it.");p.eleventh=true}));
+  b.vial(900,600);
+  b.goal(-500,-500,1,1,()=>false);
+ },
+ outro:null}
+];
+
+/* ============================================================
+   Level lifecycle
+   ============================================================ */
+function startLevel(i){
+  game.li=i;const def=LEVELS[i];$('title').classList.remove('on');$('end').classList.remove('on');$('dialog').classList.remove('on');dlg=null;
+  L={def,plats:[],anchors:[],coins:[],enemies:[],npcs:[],triggers:[],pickups:[],signs:[],zones:[],deco:[],lights:[],wisps:[],particles:[],
+    rings:[],cp:{x:def.start[0],y:def.start[1]},objective:def.objective,flags:{},time:0,boss:null,goal:null,hintText:'',hintT:0,toasts:[],
+    whispers:0,bg:mkBackground(def),mist:mkMist(def),complete:false};
+  p=newPlayer(def.start[0],def.start[1],def.unl);
+  if(def.atium)p.atium=def.atium;
+  if(i===2){p.coins=30}
+  def.build(B());
+  cam.x=p.x;cam.y=p.y-80;
+  saveProg(i);
+  showCard(def,()=>{game.state='play'});
+}
+function mkBackground(def){const arr=[];let x=-400;const span=(def.bounds[1]-def.bounds[0])*0.5+2400;
+  while(x<span){const w=rnd(60,180),h=rnd(80,320);arr.push({x,w,h,spire:Math.random()<.35,sh:rnd(60,260)});x+=w+rnd(-20,40)}return arr}
+function mkMist(def){const arr=[];for(let i=0;i<46;i++)arr.push({x:rnd(0,1),y:rnd(0,1),s:rnd(.6,1.8),v:rnd(.004,.016),d:rnd(.2,1.1),a:rnd(.05,.14)});return arr}
+
+function levelComplete(){if(L.complete)return;L.complete=true;SFX.bell();
+  const def=L.def;const next=()=>{if(game.li+1<LEVELS.length)startLevel(game.li+1);else showEnd()};
+  if(def.outro)say(def.outro,next);else next()}
+
+function respawn(){p.x=L.cp.x;p.y=L.cp.y;p.vx=p.vy=0;p.hp=100;p.inv=1.2;p.dead=0;
+  for(const k in p.m)p.m[k]=Math.max(p.m[k],70);if(p.unl.has('steel'))p.coins=Math.max(p.coins,15);
+  p.mistT=0;L.coins=L.coins.filter(c=>c.owner!=='enemy');
+  for(const e of L.enemies){if(e.type==='chaser'){e.x=p.x-420;e.vx=0}
+    if(e===L.boss&&!e.dead&&e.type!=='lordruler'){e.hp=e.max;e.x=e.type==='inquisitor'?300:3300;e.y=e.type==='inquisitor'?398:720;e.vx=e.vy=0}
+    if(e.type==='lordruler'){e.x=1300;e.y=1000-e.h;e.vx=0;e.wave=3}}
+  toast('You rise again')}
+
+/* ============================================================
+   UI: cards, dialog, toasts
+   ============================================================ */
+let cardCb=null,dlg=null;
+function showCard(def,cb){game.state='card';$('cardNum').textContent='CHAPTER '+def.num;$('cardT').textContent=def.title;$('cardS').textContent=def.sub;$('card').classList.add('on');cardCb=cb}
+function closeCard(){if(game.state!=='card')return;$('card').classList.remove('on');const cb=cardCb;cardCb=null;if(cb)cb()}
+$('card').addEventListener('click',closeCard);
+function say(lines,cb){dlg={lines,i:0,cb,prev:game.state==='dialog'?dlg&&dlg.prev:game.state};game.state='dialog';showLine()}
+function showLine(){const [who,txt,t]=dlg.lines[dlg.i];$('dWho').textContent=t?who+' (thinking)':who;$('dWho').className='who'+(t?' thought':'');
+  $('dTxt').textContent=txt;$('dTxt').className='txt'+(t?' thought':'');$('dialog').classList.add('on')}
+function advance(){if(game.state!=='dialog'||!dlg)return;delete pressed[' '];delete pressed['enter'];dlg.i++;if(dlg.i>=dlg.lines.length){$('dialog').classList.remove('on');const cb=dlg.cb;dlg=null;game.state='play';mouse.l=mouse.r=false;if(cb)cb()}else showLine()}
+$('dialog').addEventListener('click',advance);
+function hint(t){L.hintText=t;L.hintT=14}
+function toast(t){L.toasts.push({t,life:2.6})}
+
+function onKey(k){
+  if(game.state==='card'&&(k===' '||k==='enter'))closeCard();
+  else if(game.state==='dialog'&&(k===' '||k==='enter'))advance();
+  else if(k==='escape'){if(game.state==='play')pause(true);else if(game.state==='pause')pause(false)}
+}
+function pause(on){game.state=on?'pause':'play';$('pause').classList.toggle('on',on);mouse.l=mouse.r=false}
+$('resumeBtn').onclick=()=>pause(false);
+$('restartBtn').onclick=()=>{$('pause').classList.remove('on');startLevel(game.li)};
+$('quitBtn').onclick=()=>{$('pause').classList.remove('on');toTitle()};
+$('ctlTable').innerHTML=[['A / D','Move'],['W / Space','Jump'],['Left mouse (hold)','Steel Push: shove metal away. If it cannot move, you fly'],
+  ['Right mouse (hold)','Iron Pull: yank metal to you, or yourself to it'],['Q','Fling a coin toward the cursor'],['Shift','Toggle Pewter: strength, speed, toughness, no fall damage'],
+  ['E','Toggle Tin: see far through mist and darkness; eavesdrop'],['C','Toggle Copper: hide your Allomancy from Seekers'],['F (hold)','Brass: Soothe the nearest person\'s anger'],
+  ['X','Burn atium: the world slows, enemies show shadows of the future'],['G','Burn the Eleventh Metal (final chapter)'],['Esc','Pause']].map(r=>`<tr><td>${r[0]}</td><td>${r[1]}</td></tr>`).join('');
+function toTitle(){game.state='title';$('title').classList.add('on');$('end').classList.remove('on');buildChapters()}
+function buildChapters(){const pr=loadProg();const c=$('chapters');c.innerHTML='';
+  LEVELS.forEach((d,i)=>{const b=document.createElement('button');b.className='btn';b.textContent=d.num+'. '+d.title;b.disabled=i>pr;b.onclick=()=>{$('title').classList.remove('on');startLevel(i)};c.appendChild(b)})}
+$('newBtn').onclick=()=>{audio();$('title').classList.remove('on');startLevel(0)};
+$('againBtn').onclick=toTitle;
+function showEnd(){game.state='end';$('end').classList.add('on');saveProg(LEVELS.length-1);
+  $('endTxt').innerHTML="Stripped of his metalminds, a thousand stolen years catch up with the Lord Ruler all at once. He withers, gasping, and falls.<br><br>Outside, Luthadel wakes to a world without its god. The ash still falls. But the skaa are finally free to look up at it.<br><br>Vin stands at the broken window and breathes in the mist. For the first time in her life she is not afraid of what comes next, and she is not alone.<br><br><i>Thank you for playing.</i>"}
+
+/* ============================================================
+   Physics
+   ============================================================ */
+function overlap(a,b){return a.x<b.x+b.w&&a.x+a.w>b.x&&a.y<b.y+b.h&&a.y+a.h>b.y}
+function solidsFor(isPlayer){const s=L.plats.filter(q=>!q.gone);if(isPlayer)for(const e of L.enemies)if(e.blocking&&!e.calm&&!e.dead)s.push(e);return s}
+let SOLIDS=[],PSOLIDS=[];
+function moveBody(b,dt,solids){
+  b.grounded=false;b.blockX=0;let ix=0,iy=0;
+  b.x+=b.vx*dt;
+  for(const s of solids){if(s===b)continue;if(overlap(b,s)){if(b.vx>0){b.x=s.x-b.w;b.blockX=1}else if(b.vx<0){b.x=s.x+s.w;b.blockX=-1}
+    else{const c=b.x+b.w/2<s.x+s.w/2;b.x=c?s.x-b.w:s.x+s.w}ix=b.vx;b.vx=0}}
+  b.y+=b.vy*dt;
+  for(const s of solids){if(s===b)continue;if(overlap(b,s)){if(b.vy>=0){b.y=s.y-b.h;b.grounded=true}else{b.y=s.y+s.h}iy=b.vy;b.vy=0}}
+  if(!b.grounded){b.y+=1;for(const s of solids){if(s!==b&&overlap(b,s)){b.grounded=true;break}}b.y-=1}
+  return{ix,iy}}
+
+/* ============================================================
+   Player & Allomancy
+   ============================================================ */
+function aimWorld(){return{x:cam.x+(mouse.x-W/2)/ZOOM,y:cam.y+(mouse.y-H/2)/ZOOM}}
+function pc(){return{x:p.x+p.w/2,y:p.y+p.h*.4}}
+function inMistMode(){return p.mistT>0}
+function allomancyRange(){return inMistMode()?880:560}
+function allomancyForce(){return inMistMode()?7600:4600}
+function metalPos(m){if(m.kind==='enemy')return{x:m.x+m.w/2,y:m.y+m.h*.45};if(m.kind==='bracer'){const e=L.boss;return{x:e.x+e.w/2+m.side*20,y:e.y+28}}
+  if(m.kind==='coin')return{x:m.x+3,y:m.y+3};return{x:m.x,y:m.y}}
+function metalsList(){const out=[];for(const a of L.anchors)out.push(a);for(const c of L.coins)out.push(c);
+  for(const e of L.enemies)if(!e.dead&&e.metal)out.push(e);
+  if(L.flags.revealed&&L.boss&&!L.boss.dead)for(const br of L.boss.bracers)if(!br.gone){br.kind='bracer';out.push(br)}return out}
+function pickTarget(){const a=aimWorld(),o=pc();const ax=a.x-o.x,ay=a.y-o.y,al=Math.hypot(ax,ay)||1;const R=allomancyRange();let best=null,bs=1e9;
+  for(const m of metalsList()){const q=metalPos(m);const dx=q.x-o.x,dy=q.y-o.y,d=Math.hypot(dx,dy);if(d>R||d<1)continue;
+    const cos=(dx*ax+dy*ay)/(d*al);const ang=Math.acos(clamp(cos,-1,1));if(ang>.5)continue;
+    const near=Math.hypot(q.x-a.x,q.y-a.y);const s=ang*1.4+d/1400+(near<40?-.4:0);if(s<bs){bs=s;best=m}}return best}
+function validTarget(m){if(!m)return false;if(m.kind==='coin')return L.coins.includes(m);if(m.kind==='enemy')return!m.dead;if(m.kind==='bracer')return!m.gone&&L.flags.revealed;return true}
+
+function burning(){return p.pushing||p.pulling||(p.on.pewter&&p.m.pewter>0)||(p.on.tin&&p.m.tin>0)||!!p.soothing||p.atiumT>0}
+
+function updatePlayer(dt){
+  p.anim+=dt;if(p.inv>0)p.inv-=dt;
+  if(p.dead>0){p.dead-=dt;if(p.dead<=0)respawn();return}
+  const pw=p.on.pewter&&p.m.pewter>0;
+  const left=keys.a||keys.arrowleft,right=keys.d||keys.arrowright;const dir=(right?1:0)-(left?1:0);
+  if(dir)p.facing=dir;
+  const maxv=pw?370:250;
+  if(p.grounded){if(dir){if(p.vx*dir<maxv)p.vx+=dir*2600*dt;}else{const f=Math.min(Math.abs(p.vx),2300*dt);p.vx-=sgn(p.vx)*f}
+    if(Math.abs(p.vx)>maxv&&!p.pushing&&!p.pulling)p.vx-=sgn(p.vx)*Math.min(Math.abs(p.vx)-maxv,1800*dt)}
+  else if(dir&&p.vx*dir<maxv)p.vx+=dir*1150*dt;
+  p.coyote=p.grounded?.1:p.coyote-dt;if(p.jumpBuf>0)p.jumpBuf-=dt;
+  if(p.jumpBuf>0&&p.coyote>0){p.vy=-(pw?780:630);p.jumpBuf=0;p.coyote=0;SFX.jump()}
+  p.vy+=G*dt;
+  if(p.pushing||p.pulling){p.vx*=1-.5*dt;p.vy*=1-.9*dt}
+  const sp=Math.hypot(p.vx,p.vy);if(sp>1600){p.vx*=1600/sp;p.vy*=1600/sp}
+  const r=moveBody(p,dt,PSOLIDS);
+  const thr=pw?2600:1020;
+  if(r.iy>thr){hurt((r.iy-thr)*.06,0,true);dust(p.x+p.w/2,p.y+p.h,10)}
+  else if(r.iy>700)dust(p.x+p.w/2,p.y+p.h,5);
+  if(pw){p.m.pewter-=METALS.pewter.drain*dt;if(p.hp<100)p.hp=Math.min(100,p.hp+3*dt)}
+  if(p.on.tin&&p.m.tin>0)p.m.tin-=METALS.tin.drain*dt;
+  if(p.on.copper&&p.m.copper>0)p.m.copper-=METALS.copper.drain*dt;
+  for(const k of['pewter','tin','copper'])if(p.m[k]<=0){p.m[k]=0;if(p.on[k]){p.on[k]=false;toast(METALS[k].name+' reserve is empty')}}
+  if(p.atiumT>0)p.atiumT-=dt;
+  if(p.mistT>0){p.mistT-=dt;if(Math.random()<.5)L.particles.push({x:p.x+rnd(0,p.w),y:p.y+rnd(0,p.h),vx:rnd(-30,30),vy:rnd(-60,-20),life:.8,max:.8,col:'#dfe8ff',s:3})}
+  if(p.y>L.def.bounds[3]+400)hurt(999,0,true);
+}
+
+function handleInputEdges(){
+  if(game.state!=='play'||!p)return;
+  if(pressed['w']||pressed[' ']||pressed['arrowup'])p.jumpBuf=.13;
+  if(pressed['shift']&&p.unl.has('pewter')){p.on.pewter=!p.on.pewter&&p.m.pewter>0;}
+  if(pressed['e']&&p.unl.has('tin')){p.on.tin=!p.on.tin&&p.m.tin>0}
+  if(pressed['c']&&p.unl.has('copper')){p.on.copper=!p.on.copper&&p.m.copper>0;if(p.on.copper)toast('Copper cloud: you are hidden')}
+  if(pressed['x']&&p.unl.has('atium')){if(p.atium>0&&p.atiumT<=0){p.atium--;p.atiumT=6;SFX.bell();toast('Atium burns. The world slows.')}else if(p.atium<=0)toast('No atium left')}
+  if(pressed['g']&&p.eleventh&&!L.flags.revealed)burnEleventh();
+  if(pressed['q']&&p.unl.has('steel')){if(p.coins>0){const o=pc(),a=aimWorld();let dx=a.x-o.x,dy=a.y-o.y;const d=Math.hypot(dx,dy)||1;dx/=d;dy/=d;
+      L.coins.push(mkCoin(o.x-3+dx*10,o.y-3+dy*10,dx*1150+p.vx*.3,dy*1150+p.vy*.3,'vin',.8));p.coins--;p.m.steel=Math.max(0,p.m.steel-1.5);SFX.coin()}
+    else toast('Out of coins. Pull some back to you!')}
+  if(mouse.lp||mouse.rp)p.target=null;
+}
+
+function updateAllomancy(dt){
+  const free=inMistMode();
+  p.pushing=mouse.l&&p.unl.has('steel')&&(p.m.steel>0||free);
+  p.pulling=!p.pushing&&mouse.r&&p.unl.has('iron')&&(p.m.iron>0||free);
+  if(p.pushing||p.pulling){
+    if(!validTarget(p.target))p.target=pickTarget();
+    if(p.target)applyForce(p.target,p.pushing?1:-1,dt);
+    const k=p.pushing?'steel':'iron';if(!free)p.m[k]=Math.max(0,p.m[k]-METALS[k].drain*dt);
+  }else p.target=null;
+  // brass
+  p.soothing=null;
+  if(keys['f']&&p.unl.has('brass')&&p.m.brass>0){let best=null,bd=270;const o=pc();
+    for(const e of L.enemies){if(e.dead||e.calm||!e.soothable)continue;const d=Math.hypot(e.x+e.w/2-o.x,e.y+e.h/2-o.y);if(d<bd){bd=d;best=e}}
+    if(best){p.soothing=best;p.m.brass-=METALS.brass.drain*dt;best.agit-=(best.type==='soldier'||best.type==='shooter'?45:75)*dt;
+      if(Math.random()<.3)L.particles.push({x:best.x+best.w/2+rnd(-10,10),y:best.y-6,vx:0,vy:-30,life:.7,max:.7,col:'#d8b45a',s:2});
+      if(best.agit<=0){best.agit=0;best.calm=true;SFX.soothe();toast((best.name||'He')+' calms down')}}}
+  if(p.m.brass<0)p.m.brass=0;
+}
+
+function applyForce(m,sign,dt){
+  const o=pc(),q=metalPos(m);let dx=q.x-o.x,dy=q.y-o.y;const d=Math.hypot(dx,dy);const R=allomancyRange();
+  if(d>R){p.target=null;return}
+  const ux=dx/(d||1),uy=dy/(d||1);const F=allomancyForce()*Math.sqrt(Math.max(0,1-d/R));
+  const tx=sign*ux,ty=sign*uy; // direction force acts on target
+  const moveVin=(f)=>{p.vx-=tx*f*dt;p.vy-=ty*f*dt};
+  if(Math.random()<.15)SFX.push&&Math.random()<.2&&SFX.push();
+  if(m.kind==='anchor'){moveVin(F);return}
+  if(m.kind==='coin'){
+    if(sign<0&&d<26&&m.pickT<=0){collectCoin(m);return}
+    const anch=(m.grounded&&ty>.3)||(m.blockX!==0&&sgn(tx)===m.blockX&&Math.abs(tx)>.4);
+    if(anch){moveVin(F)}else{m.vx+=tx*F*dt*5;m.vy+=ty*F*dt*5;const s=Math.hypot(m.vx,m.vy);if(s>1450){m.vx*=1450/s;m.vy*=1450/s}moveVin(F*.06);
+      if(sign>0){m.owner='vin';m.pickT=Math.max(m.pickT,.35)}else if(m.owner==='enemy'){m.owner=null}}
+    return}
+  if(m.kind==='enemy'){
+    if(m.type==='lordruler'){moveVin(F);return}
+    const anch=m.grounded&&ty>.3;
+    if(anch){moveVin(F);return}
+    const me=m.mass;moveVin(F*me/(1+me));m.vx+=tx*F*dt/(1+me)*2.2;m.vy+=ty*F*dt/(1+me)*2.2;m.stagger=.35;return}
+  if(m.kind==='bracer'){
+    if(inMistMode()&&sign<0){m.prog+=dt;moveVin(F*.15);if(Math.random()<.6)L.particles.push({x:q.x,y:q.y,vx:rnd(-80,80),vy:rnd(-80,80),life:.5,max:.5,col:'#9fd0ff',s:3});
+      if(m.prog>=1.1){m.gone=true;ripBracer(m)}}
+    else{moveVin(F);if(!L.flags.bracerHint){L.flags.bracerHint=1;hint("The bracers will not budge. He is far too strong. You need more power: breathe in the mists (touch the drifting wisps).")}}
+  }
+}
+function collectCoin(c){const i=L.coins.indexOf(c);if(i>=0)L.coins.splice(i,1);p.coins++;SFX.ping()}
+
+function hurt(n,kx,env){if(p.dead>0)return;if(!env&&p.inv>0)return;if(p.on.pewter&&p.m.pewter>0)n*=.5;if(p.atiumT>0&&!env)n*=.7;
+  p.hp-=n;p.inv=.55;p.vx+=kx;game.shake=Math.min(14,game.shake+n*.4);SFX.hurt();
+  for(let i=0;i<8;i++)L.particles.push({x:p.x+p.w/2,y:p.y+p.h/2,vx:rnd(-160,160),vy:rnd(-200,40),life:.5,max:.5,col:'#a33',s:2});
+  if(p.hp<=0){p.hp=0;p.dead=1.4;p.vx=p.vy=0;toast('You fall...')}}
+
+/* ============================================================
+   Coins, enemies, world
+   ============================================================ */
+function updateCoins(dt,ts){
+  for(let i=L.coins.length-1;i>=0;i--){const c=L.coins[i];const cdt=c.owner==='enemy'?dt*ts:dt;c.life+=cdt;if(c.pickT>0)c.pickT-=cdt;
+    c.vy+=G*cdt;const r=moveBody(c,cdt,SOLIDS);
+    if(Math.abs(r.iy)>260){c.vy=-r.iy*.25;if(Math.abs(r.iy)>500)SFX.ping()}if(Math.abs(r.ix)>260)c.vx=-r.ix*.3;
+    if(c.grounded)c.vx*=1-8*cdt;
+    const s=Math.hypot(c.vx,c.vy);
+    if(s<140&&c.grounded&&c.owner==='enemy')c.owner=null;
+    if(s>340){
+      if(c.owner!=='enemy'){for(const e of L.enemies){if(e.dead||e.type==='camon'||!overlap(c,e))continue;
+          if(e.type==='lordruler'){c.vx*=-.4;c.vy=-Math.abs(c.vy)*.4-200;c.owner=null;SFX.ping();spark(c.x,c.y,'#ffe7a8');continue}
+          if(e.type==='chaser'){c.vx*=-.3;c.owner=null;continue}
+          damageEnemy(e,s*.03,c.vx*.06);c.vx*=-.2;c.vy*=-.2;c.owner=null;spark(c.x,c.y,'#ffd27a');break}}
+      else if(overlap(c,p)&&p.dead<=0){hurt(s*.016,c.vx*.15);c.vx*=-.2;c.vy*=-.2;c.owner=null}}
+    if(c.owner!=='enemy'&&c.pickT<=0&&s<500&&p.dead<=0&&overlap({x:p.x-4,y:p.y-4,w:p.w+8,h:p.h+8},c)&&!(p.pushing&&p.target===c)){collectCoin(c);continue}
+    if(c.y>L.def.bounds[3]+600)L.coins.splice(i,1)}
+  if(L.coins.length>160)L.coins.splice(0,L.coins.length-160);
+}
+function damageEnemy(e,n,kx){if(e.dead)return;e.hp-=n;e.vx+=kx;e.hurtT=.15;SFX.hit();e.hostile=true;if(e.soothable&&e.calm&&e.type!=='camon'){}
+  if(e.hp<=0){e.dead=true;e.deadT=0;for(let i=0;i<16;i++)L.particles.push({x:e.x+e.w/2,y:e.y+e.h/2,vx:rnd(-200,200),vy:rnd(-260,60),life:.8,max:.8,col:e.type==='target'?'#7a5a3a':'#611',s:3});
+    if(e===L.boss)toast(e.name+' is defeated');
+    if(e.metal&&e.type!=='inquisitor')for(let i=0;i<3;i++)L.coins.push(mkCoin(e.x+e.w/2,e.y+e.h/2,rnd(-150,150),rnd(-300,-100),null,.4))}}
+function enemyShoot(e,speed,spread=0){const o={x:e.x+e.w/2,y:e.y+e.h*.35},t=pc();let dx=t.x-o.x,dy=t.y-o.y;const d=Math.hypot(dx,dy)||1;
+  let a=Math.atan2(dy,dx)+spread;L.coins.push(mkCoin(o.x+Math.cos(a)*16,o.y+Math.sin(a)*16,Math.cos(a)*speed,Math.sin(a)*speed,'enemy',9));SFX.coin()}
+
+function updateEnemies(dt){
+  const P=pc();
+  for(const e of L.enemies){
+    if(e.dead){e.deadT+=dt;continue}
+    e.anim+=dt;if(e.cd>0)e.cd-=dt;if(e.stagger>0)e.stagger-=dt;if(e.hurtT>0)e.hurtT-=dt;
+    const ex=e.x+e.w/2,ey=e.y+e.h/2,dx=P.x-ex,dy=P.y-ey,dist=Math.hypot(dx,dy);
+    const T=e.type;
+    if(T==='target'){e.vy+=G*dt;moveBody(e,dt,SOLIDS);continue}
+    if(T==='seeker'){e.timer+=dt;e.facing=sgn(dx)||1;
+      if(!e.alerted&&dist<260&&burning()&&!(p.on.copper&&p.m.copper>0)&&p.dead<=0){e.alerted=true;SFX.alarm();L.rings.push({x:ex,y:ey,r:0,max:300,col:'255,90,90'});
+        toast('A Seeker felt your Allomancy! Guards!');const side=e.x<2300?1:-1;
+        B().enemy('soldier',e.x+side*-260,e.y+e.h,{range:40,alerted:true});B().enemy('soldier',e.x+side*260,e.y+e.h,{range:40,alerted:true})}
+      if(e.timer>1.4){e.timer=0;L.rings.push({x:ex,y:ey,r:10,max:260,col:'170,130,230'})}
+      e.vy+=G*dt;moveBody(e,dt,SOLIDS);continue}
+    if(T==='camon'){e.facing=sgn(dx)||-1;if(!e.calm&&dist<60&&e.cd<=0&&L.flags.camonTalk){hurt(e.dmg,-180);e.cd=1.4}
+      if(dist<240)L.flags.camonTalk=1;e.vy+=G*dt;moveBody(e,dt,SOLIDS);continue}
+    if(T==='chaser'){const s=e.speed*(dist>700?1.5:1);e.vx=sgn(dx)*s;e.facing=sgn(dx);e.vy+=G*dt;const r=moveBody(e,dt,SOLIDS);
+      if(r.ix&&e.grounded)e.vy=-620;if(e.blockX&&e.grounded)e.vy=-620;
+      if(overlap(e,p)&&e.cd<=0&&p.dead<=0){hurt(e.dmg,sgn(dx)*400);e.cd=.8}continue}
+    if(T==='lordruler'){updateLordRuler(e,dt,dx,dy,dist);continue}
+    if(T==='shan'){updateShan(e,dt,dx,dy,dist);continue}
+    if(T==='inquisitor'){updateInquisitor(e,dt,dx,dy,dist);continue}
+    // thug / soldier / shooter
+    const sooth=p.soothing===e;
+    let hostile=!e.calm&&e.hostile;
+    let vx=0;
+    if(hostile&&(dist<(e.alerted?700:320)&&Math.abs(dy)<160)&&p.dead<=0){
+      e.facing=sgn(dx)||e.facing;
+      if(T==='shooter'){if(dist>200)vx=0;else vx=-sgn(dx)*e.speed;e.timer+=dt;if(e.timer>1.7){e.timer=0;enemyShoot(e,820)}}
+      else vx=sgn(dx)*e.speed*(sooth?.45:1);
+    }else{ // patrol
+      if(!e.calm){vx=e.facing*55;if(e.x>e.x0+e.range)e.facing=-1;if(e.x<e.x0-e.range)e.facing=1}}
+    if(e.stagger<=0){const tv=vx;e.vx+=(tv-e.vx)*Math.min(1,10*dt)}
+    e.vy+=G*dt;const r=moveBody(e,dt,SOLIDS);
+    if(Math.abs(r.ix)>520)damageEnemy(e,(Math.abs(r.ix)-420)*.12,0);if(Math.abs(r.iy)>900)damageEnemy(e,(Math.abs(r.iy)-800)*.08,0);
+    if(hostile&&e.blockX&&e.grounded&&dist<320)e.vy=-520;
+    if(hostile&&e.dmg&&overlap(e,p)&&e.cd<=0&&p.dead<=0){hurt(e.dmg,sgn(dx)*320);p.vy-=150;e.cd=.9}
+    if(e.y>L.def.bounds[3]+300)e.dead=true;
+  }
+}
+function updateShan(e,dt,dx,dy,dist){
+  e.timer+=dt;e.facing=sgn(dx)||1;
+  const tx=p.x+Math.sin(L.time*.7)*260,ty=Math.min(p.y-170,900);
+  if(e.stagger<=0){e.vx+=((tx-e.x)*2.2-e.vx)*Math.min(1,2.5*dt);e.vy+=((ty-e.y)*2.2-e.vy)*Math.min(1,2.5*dt)}else e.vy+=G*.5*dt;
+  const r=moveBody(e,dt,SOLIDS);if(Math.abs(r.ix)>500||Math.abs(r.iy)>500)damageEnemy(e,(Math.max(Math.abs(r.ix),Math.abs(r.iy))-400)*.12,0);
+  const rate=e.hp<e.max/2?1.0:1.4;
+  if(e.timer>rate&&dist<700&&p.dead<=0){e.timer=0;enemyShoot(e,900,-.12);enemyShoot(e,900,.12);if(e.hp<e.max/2)enemyShoot(e,900,0)}
+  if(overlap(e,p)&&e.cd<=0&&p.dead<=0){hurt(e.dmg,sgn(dx)*300);e.cd=.9}}
+function updateInquisitor(e,dt,dx,dy,dist){
+  e.timer+=dt;e.facing=sgn(dx)||1;const rage=e.hp<e.max/2;
+  if(e.stagger<=0&&e.grounded){e.vx+=(sgn(dx)*e.speed*(rage?1.25:1)-e.vx)*Math.min(1,6*dt)}
+  if(e.grounded&&e.stagger<=0&&(dy<-120||dist>420)&&e.cd<=0){e.vy=-(rage?1050:900);e.vx=sgn(dx)*Math.min(520,Math.abs(dx)*1.3);e.cd=1.1}
+  if(e.timer>(rage?1.8:2.6)&&p.dead<=0){e.timer=0;for(let k=-1;k<=1;k++)enemyShoot(e,950,k*.16);if(rage)enemyShoot(e,950,.32)}
+  e.vy+=G*dt;const r=moveBody(e,dt,SOLIDS);
+  if(Math.abs(r.ix)>450){damageEnemy(e,(Math.abs(r.ix)-350)*.12,0);e.stagger=.7;game.shake+=6;spark(e.x+e.w/2,e.y+e.h/2,'#fff')}
+  if(Math.abs(r.iy)>1100){damageEnemy(e,(Math.abs(r.iy)-900)*.06,0)}
+  if(overlap(e,p)&&e.cd<=.6&&p.dead<=0&&e.stagger<=0){hurt(e.dmg,sgn(dx)*500);p.vy=-300;e.cd=1}
+  if(e.y>1000){e.x=300;e.y=380;e.vx=e.vy=0}}
+function updateLordRuler(e,dt,dx,dy,dist){
+  e.facing=sgn(dx)||-1;
+  if(e.bracers.every(b=>b.gone)){e.vx=0;e.vy+=G*dt;moveBody(e,dt,SOLIDS);return}
+  if(e.stagger<=0&&e.grounded)e.vx+=(sgn(dx)*e.speed-e.vx)*Math.min(1,4*dt);
+  if(e.grounded&&dy<-150&&Math.abs(dx)<320&&e.cd<=0&&e.stagger<=0){e.vy=-950;e.vx=sgn(dx)*260;e.cd=2.2}
+  e.wave-=dt;
+  if(e.wave<=0&&p.dead<=0){e.wave=L.flags.revealed?3.8:4.6;SFX.wave();game.shake+=10;const ex=e.x+e.w/2,ey=e.y+e.h/2;L.rings.push({x:ex,y:ey,r:20,max:520,col:'255,230,170'});
+    if(dist<520){const k=1-dist/520;p.vx+=sgn(dx)*1300*k+sgn(dx)*200;p.vy-=520*k;if(dist<160)hurt(10,0)}
+    for(const c of L.coins){const cd=Math.hypot(c.x-ex,c.y-ey);if(cd<600){c.vx+=(c.x-ex)/cd*900;c.vy+=(c.y-ey)/cd*900-200;c.owner=null}}}
+  e.vy+=G*dt;moveBody(e,dt,SOLIDS);
+  if(overlap(e,p)&&e.cd<=1.2&&p.dead<=0){hurt(e.dmg,sgn(dx)*700);p.vy=-420;e.cd=1.6}
+}
+function burnEleventh(){L.flags.revealed=true;L.flags.ghostT=0;SFX.bell();
+  say([['Vin',"I burn Kelsier's Eleventh Metal. A ghostly figure flickers into being beside the emperor: a broad man in furs and heavy boots.",'t'],
+    ['Vin',"Not a hero from the old stories. A packman. A Terrisman. That is who you were, before all this.",'t'],
+    ['The Lord Ruler',"...What are you looking at, girl?"],
+    ['Vin',"And those bracers on his arms. They glow when he moves. Metal that stores something. His strength. His youth. His years.",'t'],
+    ['Vin',"If I rip them away, he has nothing left.",'t']],
+    ()=>{L.objective='Tear away both bracers';hint('The mists are drifting in. Touch the wisps to fill your Mist meter, then hold RIGHT MOUSE on a bracer to Pull it free.')})}
+function ripBracer(b){SFX.hit();SFX.bell();game.shake+=12;const e=L.boss;e.stagger=1.6;e.vx=-b.side*200;
+  for(let i=0;i<24;i++)L.particles.push({x:e.x+e.w/2+b.side*20,y:e.y+28,vx:rnd(-260,260),vy:rnd(-260,100),life:1,max:1,col:'#ffe0a0',s:3});
+  const left=e.bracers.filter(x=>!x.gone).length;
+  if(left===1)say([['The Lord Ruler',"Give that back! You have no idea what you are meddling with!"],['Vin',"One more.",'t']]);
+  else say([['The Lord Ruler',"No... no. I am the Hero of Ages. I saved this world. I am..."],
+    ['Vin',"His skin creases. His hair goes white. A thousand stolen years arrive all at once.",'t'],
+    ['Vin',"Goodbye, Rashek.",'t']],()=>{e.dead=true;levelComplete()})}
+
+function updateWorld(dt,ts){
+  L.time+=dt;
+  // triggers
+  for(const t of L.triggers){if(t.done&&t.once)continue;if(p.dead<=0&&overlap(p,t)){t.done=true;t.fn()}}
+  // pickups
+  for(let i=L.pickups.length-1;i>=0;i--){const k=L.pickups[i];k.t+=dt;if(Math.abs(p.x+p.w/2-k.x)<20&&Math.abs(p.y+p.h/2-(k.y-12))<30){
+      if(k.kind==='vial'){for(const m in p.m)p.m[m]=100;toast('Vial of metals: reserves full')}
+      if(k.kind==='bag'){p.coins+=15;toast('+15 coins')}
+      if(k.kind==='bead'){p.atium++;toast('+1 atium bead')}
+      SFX.coin();L.pickups.splice(i,1)}}
+  // whisper zones
+  for(const z of L.zones){if(z.done)continue;if(overlap(p,z)&&p.on.tin&&p.m.tin>0){z.prog+=dt;if(z.prog>=2){z.done=true;L.whispers++;SFX.bell();
+      say([['Overheard',z.text]],()=>{toast('Conversations overheard: '+L.whispers+'/3');
+        if(L.whispers>=3){for(const s of L.plats)if(s.door)s.gone=true;L.objective='Leave by the top-floor balcony (east)';hint('The balcony doors on the top floor are open now. Slip out to the gardens.')}})}}
+    else z.prog=Math.max(0,z.prog-dt*.5)}
+  // goal
+  const g=L.goal;if(g&&overlap(p,g)&&p.dead<=0){if(g.req())levelComplete();else if(!L.flags.goalMsg||L.time-L.flags.goalMsg>3){L.flags.goalMsg=L.time;toast(g.reqText)}}
+  // wisps (final)
+  if(L.def.throne&&L.flags.revealed&&!L.boss.dead){L.flags.wispT=(L.flags.wispT||0)-dt;if(L.flags.wispT<=0){L.flags.wispT=.9;L.wisps.push({x:rnd(60,1740),y:220,vx:rnd(-30,30),vy:rnd(40,90),t:rnd(0,6)})}
+    for(let i=L.wisps.length-1;i>=0;i--){const w=L.wisps[i];w.t+=dt;w.x+=(w.vx+Math.sin(w.t*1.7)*40)*dt;w.y+=w.vy*dt;
+      if(Math.hypot(w.x-(p.x+p.w/2),w.y-(p.y+p.h/2))<34&&p.mistT<=0){L.wisps.splice(i,1);p.mist+=22;SFX.soothe();
+        if(p.mist>=100){p.mist=0;p.mistT=9;SFX.bell();toast('You breathe in the mists. Infinite power!');
+          if(!L.flags.mistSay){L.flags.mistSay=1;say([['Vin',"The mists pour into me and burn like metal. Like nothing I have ever burned before.",'t']])}}
+        continue}
+      if(w.y>1000)L.wisps.splice(i,1)}}
+  // particles & rings
+  for(let i=L.particles.length-1;i>=0;i--){const q=L.particles[i];q.life-=dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.vy+=300*dt;if(q.life<=0)L.particles.splice(i,1)}
+  for(let i=L.rings.length-1;i>=0;i--){const r=L.rings[i];r.r+=520*dt;if(r.r>r.max)L.rings.splice(i,1)}
+  if(L.hintT>0)L.hintT-=dt;
+  for(let i=L.toasts.length-1;i>=0;i--){L.toasts[i].life-=dt;if(L.toasts[i].life<=0)L.toasts.splice(i,1)}
+}
+function dust(x,y,n){for(let i=0;i<n;i++)L.particles.push({x:x+rnd(-8,8),y,vx:rnd(-120,120),vy:rnd(-120,-20),life:.5,max:.5,col:'rgba(160,150,140,.7)',s:2})}
+function spark(x,y,col){for(let i=0;i<6;i++)L.particles.push({x,y,vx:rnd(-200,200),vy:rnd(-200,100),life:.3,max:.3,col,s:2})}
+
+function step(dt){
+  SOLIDS=solidsFor(false);PSOLIDS=solidsFor(true);
+  const ts=p.atiumT>0?.4:1;
+  updatePlayer(dt);
+  if(p.dead<=0)updateAllomancy(dt);else{p.pushing=p.pulling=false}
+  updateCoins(dt,ts);updateEnemies(dt*ts);updateWorld(dt,ts);
+}
+
+/* ============================================================
+   Rendering
+   ============================================================ */
+const mistSprite=(()=>{const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');const gr=g.createRadialGradient(128,128,0,128,128,128);
+  gr.addColorStop(0,'rgba(255,255,255,1)');gr.addColorStop(.5,'rgba(255,255,255,.4)');gr.addColorStop(1,'rgba(255,255,255,0)');g.fillStyle=gr;g.fillRect(0,0,256,256);return c})();
+
+function worldToScreen(x,y){return{x:(x-cam.x)*ZOOM+W/2,y:(y-cam.y)*ZOOM+H/2}}
+
+function render(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  if(!L||game.state==='title'){ctx.fillStyle='#0a090c';ctx.fillRect(0,0,W,H);return}
+  const def=L.def;
+  // camera
+  const a=aimWorld();
+  let tx=p.x+p.w/2+(a.x-(p.x+p.w/2))*.12,ty=p.y+p.h/2-40+(a.y-(p.y+p.h/2))*.1;
+  cam.x+=(tx-cam.x)*.12;cam.y+=(ty-cam.y)*.12;
+  const hw=W/2/ZOOM,hh=H/2/ZOOM;const bd=def.bounds;
+  cam.x=clamp(cam.x,bd[0]+hw,Math.max(bd[0]+hw,bd[1]-hw));cam.y=clamp(cam.y,bd[2]+hh,Math.max(bd[2]+hh,bd[3]-hh));
+  if(bd[1]-bd[0]<hw*2)cam.x=(bd[0]+bd[1])/2;
+  let sx=0,sy=0;if(game.shake>0){sx=rnd(-1,1)*game.shake;sy=rnd(-1,1)*game.shake;game.shake*=.88;if(game.shake<.3)game.shake=0}
+
+  // sky
+  const sk=def.sky;const gr=ctx.createLinearGradient(0,0,0,H);gr.addColorStop(0,sk[0]);gr.addColorStop(.6,sk[1]);gr.addColorStop(1,sk[2]);ctx.fillStyle=gr;ctx.fillRect(0,0,W,H);
+  if(!def.night){ctx.fillStyle='rgba(255,140,80,.35)';ctx.beginPath();ctx.arc(W*.72,H*.22,46,0,7);ctx.fill();ctx.fillStyle='rgba(255,170,110,.6)';ctx.beginPath();ctx.arc(W*.72,H*.22,30,0,7);ctx.fill()}
+  // background silhouettes
+  const par=.35;const baseY=H*.78-(cam.y-(bd[3]-300))*ZOOM*.15;
+  ctx.fillStyle=def.night?'rgba(20,22,30,.9)':'rgba(48,24,20,.8)';
+  for(const s of L.bg){const x=(s.x-cam.x*par)*ZOOM*.8+W/2;if(x>W+200||x+s.w<-200)continue;ctx.fillRect(x,baseY-s.h*ZOOM,s.w*ZOOM*.8,H);
+    if(s.spire){ctx.beginPath();const cx=x+s.w*ZOOM*.4;ctx.moveTo(cx-10*ZOOM,baseY-s.h*ZOOM);ctx.lineTo(cx,baseY-(s.h+s.sh)*ZOOM);ctx.lineTo(cx+10*ZOOM,baseY-s.h*ZOOM);ctx.fill()}}
+  drawMist(.55,def);
+
+  ctx.save();ctx.translate(W/2+sx,H/2+sy);ctx.scale(ZOOM,ZOOM);ctx.translate(-cam.x,-cam.y);
+  const view={x:cam.x-hw-60,y:cam.y-hh-60,w:hw*2+120,h:hh*2+120};
+  // indoor backdrop
+  if(def.indoor){ctx.fillStyle='#2a2025';ctx.fillRect(0,250,def.indoor,750);
+    ctx.fillStyle='rgba(255,200,120,.05)';for(let x=60;x<def.indoor;x+=220){ctx.fillRect(x,260,60,220);ctx.fillRect(x,540,60,190);ctx.fillRect(x,790,60,190)}
+    ctx.fillStyle='rgba(120,30,40,.35)';for(let x=0;x<def.indoor;x+=140)for(const y of[250,530,780])ctx.fillRect(x+20,y,30,80)}
+  if(def.throne){ctx.fillStyle='#1d1614';ctx.fillRect(0,240,1800,760);ctx.fillStyle='rgba(255,220,160,.06)';for(let x=80;x<1800;x+=200)ctx.fillRect(x,240,40,760);
+    ctx.fillStyle='rgba(200,210,230,.08)';ctx.fillRect(700,200,400,800)}
+  // deco behind
+  for(const d of L.deco)drawDeco(d);
+  // platforms
+  for(const s of L.plats){if(s.gone||!overlap(s,view))continue;drawPlat(s,def)}
+  for(const s of L.signs)drawSign(s);
+  for(const z of L.zones){if(z.done)continue;ctx.strokeStyle='rgba(230,225,208,'+(.15+.1*Math.sin(L.time*3))+')';ctx.setLineDash([4,6]);ctx.strokeRect(z.x,z.y,z.w,z.h);ctx.setLineDash([]);
+    if(z.prog>0){ctx.fillStyle='rgba(230,225,208,.7)';ctx.fillRect(z.x,z.y-8,z.w*z.prog/2,3)}}
+  for(const a of L.anchors)drawAnchor(a);
+  for(const k of L.pickups)drawPickup(k);
+  for(const n of L.npcs)drawNPC(n);
+  for(const e of L.enemies)drawEnemy(e);
+  for(const c of L.coins){ctx.fillStyle=c.owner==='enemy'?'#e8b070':'#d9d4c4';ctx.fillRect(c.x,c.y,6,6);if(Math.hypot(c.vx,c.vy)>400){ctx.strokeStyle=c.owner==='enemy'?'rgba(255,170,90,.5)':'rgba(220,230,255,.5)';ctx.beginPath();ctx.moveTo(c.x+3,c.y+3);ctx.lineTo(c.x+3-c.vx*.03,c.y+3-c.vy*.03);ctx.stroke()}}
+  if(L.goal&&L.goal.w>2)drawGoal(L.goal);
+  drawPlayer();
+  for(const w of L.wisps){ctx.globalAlpha=.7;ctx.drawImage(mistSprite,w.x-22,w.y-22,44,44);ctx.globalAlpha=1}
+  for(const q of L.particles){ctx.globalAlpha=Math.max(0,q.life/q.max);ctx.fillStyle=q.col;ctx.fillRect(q.x,q.y,q.s,q.s)}ctx.globalAlpha=1;
+  for(const r of L.rings){ctx.strokeStyle=`rgba(${r.col},${.6*(1-r.r/r.max)})`;ctx.lineWidth=3;ctx.beginPath();ctx.arc(r.x,r.y,r.r,0,7);ctx.stroke();ctx.lineWidth=1}
+  ctx.restore();
+
+  // darkness
+  if(def.dark)drawDarkness(def,sx,sy);
+  // after-dark: metal lines, signs readable, atium shadows
+  ctx.save();ctx.translate(W/2+sx,H/2+sy);ctx.scale(ZOOM,ZOOM);ctx.translate(-cam.x,-cam.y);
+  if(p.unl.has('steel'))drawLines();
+  if(def.dark)for(const s of L.signs)drawSign(s);
+  if(p.atiumT>0)for(const e of L.enemies){if(e.dead)continue;ctx.globalAlpha=.35;ctx.fillStyle='#e8f0ff';ctx.fillRect(e.x+e.vx*.45,e.y+e.vy*.45,e.w,e.h);ctx.globalAlpha=1}
+  if(L.flags.revealed&&L.boss&&!L.boss.dead)drawGhost(L.boss);
+  if(def.dark&&p.on.tin){for(const e of L.enemies){if(e.dead)continue;ctx.strokeStyle='rgba(230,225,208,.25)';ctx.strokeRect(e.x,e.y,e.w,e.h)}}
+  ctx.restore();
+  drawMist(1.15,def);
+  if(!def.night)drawAsh();
+  if(p.atiumT>0){ctx.fillStyle='rgba(200,215,255,.07)';ctx.fillRect(0,0,W,H)}
+  if(p.mistT>0){ctx.fillStyle='rgba(220,230,255,'+(.05+.03*Math.sin(L.time*6))+')';ctx.fillRect(0,0,W,H)}
+  if(p.dead>0){ctx.fillStyle='rgba(0,0,0,'+(.7*(1-p.dead/1.4))+')';ctx.fillRect(0,0,W,H)}
+  drawHUD();
+}
+
+function drawPlat(s,def){
+  let base=def.night?'#1c1e26':'#2c231e';if(def.indoor&&s.x<def.indoor&&!s.ground)base='#3a2c28';if(s.spire)base='#15171d';if(def.throne)base='#2a211d';
+  if(s.door)base='#5a3a2a';
+  ctx.fillStyle=base;ctx.fillRect(s.x,s.y,s.w,s.h);
+  ctx.fillStyle=def.night?'rgba(150,160,190,.18)':'rgba(220,150,110,.18)';ctx.fillRect(s.x,s.y,s.w,2);
+  if(s.h>60&&s.w>60){ctx.fillStyle='rgba(0,0,0,.18)';for(let y=s.y+24;y<s.y+s.h&&y<s.y+600;y+=24){const off=((y/24)|0)%2?0:18;for(let x=s.x+off;x<s.x+s.w;x+=36)ctx.fillRect(x,y,1,24)}
+    for(let y=s.y+24;y<s.y+s.h&&y<s.y+600;y+=24)ctx.fillRect(s.x,y,s.w,1)}
+  if(s.step){ctx.fillStyle='#5b4334';ctx.fillRect(s.x,s.y,s.w,s.h)}
+  if(!def.night&&s.ground){ctx.fillStyle='rgba(20,18,18,.6)';ctx.fillRect(s.x,s.y,s.w,4)}}
+function drawSign(s){ctx.font='13px Georgia';ctx.textAlign='center';ctx.fillStyle='rgba(230,220,200,.85)';ctx.fillText(s.text,s.x,s.y);ctx.textAlign='left'}
+function drawAnchor(a){if(a.chandelier){ctx.strokeStyle='#8a7350';ctx.beginPath();ctx.moveTo(a.x,a.y-6);ctx.lineTo(a.x,a.y+10);ctx.stroke();ctx.fillStyle='#b89a60';ctx.fillRect(a.x-14,a.y+10,28,4);
+    ctx.fillStyle='rgba(255,210,140,.8)';for(const k of[-12,0,12])ctx.fillRect(a.x+k-1,a.y+4,2,6);return}
+  ctx.fillStyle='#3d4048';ctx.beginPath();ctx.arc(a.x,a.y,5,0,7);ctx.fill();ctx.strokeStyle='rgba(143,194,255,.5)';ctx.stroke()}
+function drawPickup(k){const bob=Math.sin(k.t*3)*3;const y=k.y-14+bob;
+  if(k.kind==='vial'){ctx.fillStyle='rgba(143,194,255,.25)';ctx.beginPath();ctx.arc(k.x,y,12,0,7);ctx.fill();ctx.fillStyle='#9ab';ctx.fillRect(k.x-3,y-8,6,14);ctx.fillStyle='#d9633a';ctx.fillRect(k.x-3,y-1,6,7)}
+  if(k.kind==='bag'){ctx.fillStyle='#6b5238';ctx.beginPath();ctx.arc(k.x,y,8,0,7);ctx.fill();ctx.fillStyle='#d9d4c4';ctx.fillRect(k.x-2,y-10,4,4)}
+  if(k.kind==='bead'){ctx.fillStyle='rgba(230,240,255,.35)';ctx.beginPath();ctx.arc(k.x,y,11,0,7);ctx.fill();ctx.fillStyle='#eef';ctx.beginPath();ctx.arc(k.x,y,4,0,7);ctx.fill()}}
+function drawGoal(g){const t=L.time;ctx.fillStyle='rgba(255,220,160,'+(.06+.04*Math.sin(t*2))+')';ctx.fillRect(g.x,g.y,g.w,g.h);
+  ctx.strokeStyle='rgba(255,220,160,.35)';ctx.strokeRect(g.x,g.y,g.w,g.h);ctx.font='12px Georgia';ctx.fillStyle='rgba(255,230,190,.8)';ctx.textAlign='center';ctx.fillText('▲ exit',g.x+g.w/2,g.y-6);ctx.textAlign='left'}
+function drawDeco(d){
+  if(d.type==='ashpile'){ctx.fillStyle='rgba(30,26,26,.7)';ctx.beginPath();ctx.ellipse(d.x,d.y,40,6,0,Math.PI,0);ctx.fill()}
+  if(d.type==='battlement'){ctx.fillStyle='#1c1e26';for(let x=d.x;x<d.x+d.w;x+=30)ctx.fillRect(x,d.y-14,16,14)}
+  if(d.type==='hook'){ctx.strokeStyle='#3d4048';ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(d.x,d.y);ctx.lineTo(d.x,d.y-200);ctx.stroke();ctx.lineWidth=1}
+  if(d.type==='lamp'){ctx.fillStyle='#2b2d33';ctx.fillRect(d.x-3,d.y-140,6,140);ctx.fillStyle='rgba(255,200,120,.9)';ctx.fillRect(d.x-7,d.y-150,14,12)}
+  if(d.type==='nobles'){for(let i=0;i<3;i++){const x=d.x+i*26-26;ctx.fillStyle=['#6d3a52','#3a5a6d','#6d5a3a'][i];ctx.beginPath();ctx.moveTo(x-10,d.y);ctx.lineTo(x+10,d.y);ctx.lineTo(x+5,d.y-28);ctx.lineTo(x-5,d.y-28);ctx.fill();
+      ctx.fillStyle='#c9a88a';ctx.beginPath();ctx.arc(x,d.y-33,6,0,7);ctx.fill()}
+    ctx.fillStyle='rgba(230,225,208,.6)';ctx.font='12px Georgia';ctx.fillText('…',d.x-4,d.y-48-Math.sin(L.time*3)*2)}
+  if(d.type==='shelf'){ctx.fillStyle='#3b2a20';ctx.fillRect(d.x,d.y-200,44,200);ctx.fillStyle='#6b3a2a';for(let y=d.y-190;y<d.y;y+=30)ctx.fillRect(d.x+4,y,36,18)}
+  if(d.type==='throne'){ctx.fillStyle='#3a2f22';ctx.fillRect(d.x-40,d.y-140,80,140);ctx.fillStyle='#8a7350';ctx.fillRect(d.x-46,d.y-150,92,12);ctx.fillRect(d.x-30,d.y-60,60,8)}}
+function drawNPC(n){const x=n.x,y=n.y;ctx.fillStyle=n.col;ctx.beginPath();ctx.moveTo(x-11,y);ctx.lineTo(x+11,y);ctx.lineTo(x+7,y-n.h+10);ctx.lineTo(x-7,y-n.h+10);ctx.fill();
+  ctx.fillStyle='#c9a88a';ctx.beginPath();ctx.arc(x,y-n.h+4,7,0,7);ctx.fill();
+  if(n.book){ctx.fillStyle='#7a2a2a';ctx.fillRect(x+6,y-24,8,10)}
+  ctx.font='11px Georgia';ctx.textAlign='center';ctx.fillStyle='rgba(230,220,200,.7)';ctx.fillText(n.name,x,y-n.h-8);ctx.textAlign='left'}
+function drawEnemy(e){
+  if(e.dead){if(e.deadT>1.2||e.type==='target')return;ctx.globalAlpha=1-e.deadT/1.2}
+  const x=e.x,y=e.y,w=e.w,h=e.h,f=e.facing;
+  if(e.hurtT>0)ctx.filter='brightness(2)';
+  if(e.type==='target'){ctx.fillStyle='#6b5136';ctx.fillRect(x+5,y,6,h);ctx.fillStyle='#8a6a46';ctx.beginPath();ctx.arc(x+8,y+10,10,0,7);ctx.fill();ctx.fillStyle='#5a2a1a';ctx.beginPath();ctx.arc(x+8,y+10,4,0,7);ctx.fill()}
+  else if(e.type==='lordruler'){
+    ctx.fillStyle='#e6dfcc';ctx.beginPath();ctx.moveTo(x-6,y+h);ctx.lineTo(x+w+6,y+h);ctx.lineTo(x+w-4,y+16);ctx.lineTo(x+4,y+16);ctx.fill();
+    ctx.fillStyle='#111';ctx.fillRect(x+4,y+16,w-8,10);
+    ctx.fillStyle='#d2b48c';ctx.beginPath();ctx.arc(x+w/2,y+9,9,0,7);ctx.fill();ctx.fillStyle='#222';ctx.fillRect(x+w/2-9,y-1,18,5);
+    for(const b of e.bracers){if(b.gone)continue;const bx=x+w/2+b.side*20,by=y+28;ctx.fillStyle=L.flags.revealed?'#ffe7a0':'#b8a070';ctx.fillRect(bx-5,by-5,10,10);
+      if(L.flags.revealed){ctx.fillStyle='rgba(255,230,160,'+(.25+.2*Math.sin(L.time*5))+')';ctx.beginPath();ctx.arc(bx,by,12,0,7);ctx.fill()}
+      if(b.prog>0){ctx.fillStyle='#9fd0ff';ctx.fillRect(bx-12,by-18,24*b.prog/1.1,3)}}
+    if(e.bracers.every(b=>b.gone)){ctx.fillStyle='rgba(0,0,0,.4)';ctx.fillRect(x-6,y,w+12,h)}
+  }else{
+    const col=e.col;
+    if(e.type==='inquisitor'||e.type==='chaser'){ctx.fillStyle=col;ctx.beginPath();ctx.moveTo(x-4,y+h);ctx.lineTo(x+w+4,y+h);ctx.lineTo(x+w-2,y+12);ctx.lineTo(x+2,y+12);ctx.fill();
+      ctx.fillStyle='#bfb8aa';ctx.beginPath();ctx.arc(x+w/2,y+8,8,0,7);ctx.fill();ctx.fillStyle='#d8dde6';ctx.fillRect(x+w/2-6+f*1,y+5,4,4);ctx.fillRect(x+w/2+2+f*1,y+5,4,4);
+      ctx.fillStyle='rgba(220,40,40,.35)';ctx.fillRect(x+w/2-8,y+3,16,8);
+      ctx.fillStyle='#6a1e22';for(let i=0;i<4;i++)ctx.fillRect(x+3+i*6,y+22,3,h-24)}
+    else if(e.type==='shan'){ctx.fillStyle='#2b2228';ctx.beginPath();ctx.moveTo(x-8,y+h+6);ctx.lineTo(x+w+8,y+h+6);ctx.lineTo(x+w/2,y+8);ctx.fill();ctx.fillStyle=col;ctx.fillRect(x+3,y+10,w-6,h-14);
+      ctx.fillStyle='#e0c0a0';ctx.beginPath();ctx.arc(x+w/2,y+6,7,0,7);ctx.fill();ctx.fillStyle='#2a1a14';ctx.fillRect(x+w/2-7,y-2,14,5)}
+    else if(e.type==='camon'){ctx.fillStyle=col;ctx.beginPath();ctx.ellipse(x+w/2,y+h/2+4,w/2+2,h/2-2,0,0,7);ctx.fill();ctx.fillStyle='#c9a88a';ctx.beginPath();ctx.arc(x+w/2,y+4,8,0,7);ctx.fill()}
+    else{ctx.fillStyle=col;ctx.fillRect(x+2,y+12,w-4,h-12);ctx.fillStyle='#c9a88a';ctx.beginPath();ctx.arc(x+w/2,y+7,7,0,7);ctx.fill();
+      if(e.type==='soldier'){ctx.fillStyle='#8a9098';ctx.fillRect(x+2,y+12,w-4,12);ctx.fillRect(x+w/2-8,y-1,16,5);ctx.strokeStyle='#777';ctx.beginPath();ctx.moveTo(x+w/2+f*12,y-10);ctx.lineTo(x+w/2+f*12,y+h);ctx.stroke()}
+      if(e.type==='seeker'){ctx.fillStyle='#4b3f5c';ctx.fillRect(x,y+12,w,h-12);ctx.fillStyle='rgba(30,20,40,.9)';ctx.fillRect(x+w/2-6,y+4,12,4)}
+      if(e.type==='shooter'){ctx.fillStyle='#2b3546';ctx.fillRect(x,y+12,w,h-12);ctx.fillStyle='#111';ctx.fillRect(x+w/2-7,y+2,14,4)}}
+    if(e.calm){ctx.fillStyle='rgba(216,180,90,.9)';ctx.font='12px Georgia';ctx.fillText('~',x+w/2-3,y-6)}
+    else if(e.soothable&&e.agit<100&&!e.dead){ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(x-2,y-10,w+4,4);ctx.fillStyle='#c0503a';ctx.fillRect(x-2,y-10,(w+4)*e.agit/100,4)}
+    if(e.name&&!e.dead&&e!==L.boss){ctx.font='11px Georgia';ctx.textAlign='center';ctx.fillStyle='rgba(230,220,200,.75)';ctx.fillText(e.name,x+w/2,y-14);ctx.textAlign='left'}
+    if(e.hp<e.max&&e.max<999&&e!==L.boss&&!e.dead){ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(x,y-4,w,3);ctx.fillStyle='#b33';ctx.fillRect(x,y-4,w*Math.max(0,e.hp)/e.max,3)}}
+  ctx.filter='none';ctx.globalAlpha=1}
+function drawGhost(e){const x=e.x+e.w+18,y=e.y;ctx.globalAlpha=.28+.08*Math.sin(L.time*2);ctx.fillStyle='#cfe0ff';
+  ctx.fillRect(x,y+18,30,e.h-18);ctx.beginPath();ctx.arc(x+15,y+10,10,0,7);ctx.fill();ctx.fillRect(x+4,y+14,22,14);ctx.fillRect(x-4,y+18,38,20);ctx.globalAlpha=1}
+function drawPlayer(){
+  if(p.dead>0&&p.dead<1.0)return;
+  if(p.inv>0&&((p.inv*20)|0)%2)ctx.globalAlpha=.5;
+  const x=p.x,y=p.y,f=p.facing;const cx=x+p.w/2;
+  if(p.on.pewter&&p.m.pewter>0){ctx.fillStyle='rgba(220,210,190,.12)';ctx.beginPath();ctx.arc(cx,y+18,26,0,7);ctx.fill()}
+  if(p.mistT>0){ctx.fillStyle='rgba(220,230,255,.25)';ctx.beginPath();ctx.arc(cx,y+18,32,0,7);ctx.fill()}
+  // mistcloak tassels
+  const sway=clamp(-p.vx*.02,-14,14),lift=clamp(-p.vy*.012,-10,16);
+  ctx.fillStyle='#2e3036';
+  for(let i=0;i<6;i++){const tx=x-3+i*4.4;ctx.beginPath();ctx.moveTo(tx,y+12);ctx.lineTo(tx+3,y+12);ctx.lineTo(tx+1.5+sway+Math.sin(p.anim*8+i)*2,y+42-lift+(i%2)*3);ctx.fill()}
+  ctx.fillStyle='#3a3c44';ctx.fillRect(x+2,y+12,p.w-4,18);
+  ctx.fillStyle='#24252b';const run=p.grounded&&Math.abs(p.vx)>20?Math.sin(p.anim*14)*4:0;ctx.fillRect(x+3+run,y+28,4,8);ctx.fillRect(x+p.w-7-run,y+28,4,8);
+  ctx.fillStyle='#d4b59a';ctx.beginPath();ctx.arc(cx,y+6,6.5,0,7);ctx.fill();
+  ctx.fillStyle='#1b1512';ctx.beginPath();ctx.arc(cx-f*1.5,y+4,7,Math.PI,0);ctx.fill();ctx.fillRect(cx-f*6-2,y+3,4,7);
+  ctx.fillStyle='#111';ctx.fillRect(cx+f*3-1,y+6,2,2);
+  ctx.globalAlpha=1}
+function drawLines(){const o=pc();const R=allomancyRange();const active=p.pushing||p.pulling;
+  const cand=active?null:(mouse.l||mouse.r?null:pickTarget());
+  for(const m of metalsList()){const q=metalPos(m);const d=Math.hypot(q.x-o.x,q.y-o.y);if(d>R)continue;const k=1-d/R;
+    const isT=m===p.target,isC=m===cand;
+    ctx.strokeStyle=isT?(p.pushing?'rgba(200,230,255,.95)':'rgba(120,160,255,.95)'):isC?'rgba(160,200,255,.6)':`rgba(110,170,255,${.12+.35*k})`;
+    ctx.lineWidth=isT?2.4:isC?1.6:1;ctx.beginPath();ctx.moveTo(o.x,o.y);ctx.lineTo(q.x,q.y);ctx.stroke()}ctx.lineWidth=1}
+function drawDarkness(def,sx,sy){
+  let strength=1;if(def.dark.fromX){strength=clamp((p.x-def.dark.fromX+80)/160,0,1)}
+  if(strength<=0)return;
+  dctx.setTransform(DPR,0,0,DPR,0,0);dctx.globalCompositeOperation='source-over';dctx.clearRect(0,0,W,H);
+  dctx.fillStyle=`rgba(4,5,9,${.9*strength})`;dctx.fillRect(0,0,W,H);dctx.globalCompositeOperation='destination-out';
+  const cut=(wx,wy,r)=>{const s=worldToScreen(wx,wy);const rr=r*ZOOM;const g=dctx.createRadialGradient(s.x+sx,s.y+sy,0,s.x+sx,s.y+sy,rr);g.addColorStop(0,'rgba(0,0,0,1)');g.addColorStop(.55,'rgba(0,0,0,.75)');g.addColorStop(1,'rgba(0,0,0,0)');dctx.fillStyle=g;dctx.fillRect(s.x+sx-rr,s.y+sy-rr,rr*2,rr*2)};
+  const tin=p.on.tin&&p.m.tin>0;cut(p.x+p.w/2,p.y+p.h/2,tin?560:230);
+  for(const l of L.lights)cut(l.x,l.y,l.r);for(const k of L.pickups)cut(k.x,k.y-12,50);
+  for(const e of L.enemies)if(!e.dead&&(e.type==='inquisitor'||e.type==='shan'))cut(e.x+e.w/2,e.y+10,40);
+  ctx.setTransform(1,0,0,1,0,0);ctx.drawImage(dc,0,0);ctx.setTransform(DPR,0,0,DPR,0,0)}
+function drawMist(layer,def){
+  if(!def.night)return;const t=L.time;const tin=p&&p.on.tin;
+  for(let i=0;i<L.mist.length;i++){const m=L.mist[i];if((i%2===0)!==(layer>1))continue;
+    let x=((m.x+t*m.v)%1)*1.4*W-.2*W - (cam.x*m.d*.15*ZOOM)%(W*1.4);x=((x%(W*1.4))+W*1.4)%(W*1.4)-.2*W;
+    let y=((m.y*H*1.2-(cam.y*m.d*.08*ZOOM))%(H*1.2)+H*1.2)%(H*1.2)-.1*H;
+    const s=m.s*Math.max(W,H)*.45;ctx.globalAlpha=m.a*(layer>1?(tin?.35:.7):1);ctx.drawImage(mistSprite,x-s/2,y-s/2,s,s)}ctx.globalAlpha=1}
+const ash=[];for(let i=0;i<90;i++)ash.push({x:Math.random(),y:Math.random(),v:rnd(.03,.09),s:rnd(1.5,3.5),w:rnd(0,6)});
+function drawAsh(){const t=L.time;ctx.fillStyle='rgba(30,24,22,.75)';for(const a of ash){const x=((a.x+Math.sin(t*.5+a.w)*.02-cam.x*.0002)%1+1)%1*W,y=((a.y+t*a.v)%1)*H;ctx.fillRect(x,y,a.s,a.s)}}
+
+function bar(x,y,w,h,v,col,label,key,active){ctx.fillStyle='rgba(0,0,0,.5)';ctx.fillRect(x,y,w,h);ctx.fillStyle=col;ctx.globalAlpha=active?1:.6;ctx.fillRect(x,y,w*clamp(v,0,100)/100,h);ctx.globalAlpha=1;
+  if(active){ctx.strokeStyle=col;ctx.strokeRect(x-1.5,y-1.5,w+3,h+3)}
+  ctx.font='12px Georgia';ctx.fillStyle=active?'#fff':'rgba(230,220,200,.75)';ctx.fillText(label,x+w+8,y+h);if(key){ctx.fillStyle='rgba(180,170,160,.6)';ctx.fillText('['+key+']',x+w+60,y+h)}}
+function drawHUD(){
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  let y=18;ctx.font='13px Georgia';
+  bar(16,y,170,10,p.hp,'#b8342a','Health','',false);y+=22;
+  for(const k of['steel','iron','pewter','tin','copper','brass']){if(!p.unl.has(k))continue;const M=METALS[k];
+    const act=(k==='steel'&&p.pushing)||(k==='iron'&&p.pulling)||(k==='brass'&&!!p.soothing)||((k==='pewter'||k==='tin'||k==='copper')&&p.on[k]);
+    bar(16,y,110,6,inMistMode()&&(k==='steel'||k==='iron')?100:p.m[k],M.col,M.name,M.key,act);y+=16}
+  y+=4;ctx.fillStyle='rgba(230,220,200,.85)';ctx.font='13px Georgia';
+  if(p.unl.has('steel')){ctx.fillStyle='#d9d4c4';ctx.beginPath();ctx.arc(21,y+4,5,0,7);ctx.fill();ctx.fillStyle='rgba(230,220,200,.85)';ctx.fillText(p.coins+' coins  [Q]',32,y+9);y+=20}
+  if(p.unl.has('atium')){ctx.fillText('Atium: '+'● '.repeat(p.atium)+(p.atiumT>0?' (burning)':'')+'  [X]',16,y+9);y+=20}
+  if(L.def.throne&&L.flags.revealed){bar(16,y,170,8,p.mistT>0?p.mistT/9*100:p.mist,'#dfe8ff',p.mistT>0?'MIST':'Mist','',p.mistT>0);y+=20}
+  if(p.eleventh&&!L.flags.revealed){ctx.fillStyle='#ffe0a0';ctx.fillText('Eleventh Metal  [G]',16,y+9)}
+  // objective
+  ctx.textAlign='center';ctx.font='15px Georgia';ctx.fillStyle='rgba(0,0,0,.4)';const ow=ctx.measureText(L.objective).width+30;const ox=Math.max(W/2,240+ow/2);ctx.fillRect(ox-ow/2,10,ow,26);
+  ctx.fillStyle='#e9e2d4';ctx.fillText(L.objective,ox,28);
+  // boss
+  const bo=L.boss;if(bo&&!bo.dead&&bo.type!=='lordruler'&&L.enemies.includes(bo)){let bw=Math.min(420,W-40),bx=W/2-bw/2;if(bx<240){bx=240;bw=Math.min(420,W-260)}
+    ctx.fillStyle='rgba(0,0,0,.55)';ctx.fillRect(bx,44,bw,10);ctx.fillStyle='#9a2a2a';ctx.fillRect(bx,44,bw*Math.max(0,bo.hp)/bo.max,10);
+    ctx.font='12px Georgia';ctx.fillStyle='#e9e2d4';ctx.fillText(bo.name,bx+bw/2,70)}
+  if(bo&&bo.type==='lordruler'&&!bo.dead){ctx.font='12px Georgia';ctx.fillStyle='#ffe7a0';ctx.fillText('The Lord Ruler: '+(L.flags.revealed?bo.bracers.filter(b=>!b.gone).length+' bracers remain':'untouchable'),W/2,58)}
+  if(L.def.indoor){ctx.font='13px Georgia';ctx.fillStyle='#e6e1d0';ctx.fillText('Overheard: '+L.whispers+'/3',W/2,56)}
+  // hint
+  if(L.hintT>0&&L.hintText){ctx.globalAlpha=Math.min(1,L.hintT);ctx.font='15px Georgia';const lines=wrap(L.hintText,Math.min(640,W-40));const hh=lines.length*20+14;
+    ctx.fillStyle='rgba(10,9,12,.75)';ctx.fillRect(W/2-Math.min(660,W-24)/2,H-hh-24,Math.min(660,W-24),hh);ctx.fillStyle='#e9e2d4';lines.forEach((l,i)=>ctx.fillText(l,W/2,H-hh-24+22+i*20));ctx.globalAlpha=1}
+  L.toasts.forEach((t,i)=>{ctx.globalAlpha=Math.min(1,t.life);ctx.font='14px Georgia';ctx.fillStyle='#ffd8b0';ctx.fillText(t.t,W/2,H*.3+i*22);ctx.globalAlpha=1});
+  ctx.textAlign='left';
+  // crosshair
+  if(game.state==='play'){const mx=mouse.x,my=mouse.y;ctx.strokeStyle=p.pushing?'#cfe6ff':p.pulling?'#7f9fff':'rgba(230,220,200,.8)';ctx.beginPath();ctx.arc(mx,my,7,0,7);ctx.moveTo(mx-12,my);ctx.lineTo(mx-4,my);ctx.moveTo(mx+4,my);ctx.lineTo(mx+12,my);ctx.moveTo(mx,my-12);ctx.lineTo(mx,my-4);ctx.moveTo(mx,my+4);ctx.lineTo(mx,my+12);ctx.stroke()}
+  ctx.font='11px Georgia';ctx.fillStyle='rgba(200,190,180,.45)';ctx.textAlign='right';ctx.fillText('Esc: pause / controls',W-12,H-10);ctx.textAlign='left'}
+function wrap(t,maxW){const words=t.split(' ');const out=[];let cur='';for(const w of words){const n=cur?cur+' '+w:w;if(ctx.measureText(n).width>maxW&&cur){out.push(cur);cur=w}else cur=n}if(cur)out.push(cur);return out}
+
+/* ============================================================
+   Main loop
+   ============================================================ */
+let last=performance.now(),acc=0;
+function frame(t){const dt=Math.min(.05,(t-last)/1000);last=t;
+  if(game.state==='play'&&L){handleInputEdges();acc+=dt;let n=0;while(acc>=STEP&&n<8&&game.state==='play'){step(STEP);acc-=STEP;n++}if(n>=8)acc=0}
+  else acc=0;
+  for(const k in pressed)delete pressed[k];mouse.lp=mouse.rp=false;
+  render();requestAnimationFrame(frame)}
+buildChapters();
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
